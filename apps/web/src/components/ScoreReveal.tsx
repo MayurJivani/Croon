@@ -16,7 +16,8 @@ function Count({ to, delay }: { to: number; delay: number }) {
 
 export function ScoreReveal({ score, name, best, isBest, compact }: { score: Score; name?: string; best?: number | null; isBest?: boolean; compact?: boolean }) {
   const rows: [string, number | null][] = [
-    ['Pitch', score.pitch],
+    ...(score.lines ? [['Perfect lines', Math.round((100 * score.perfect) / score.lines)] as [string, number]] : []),
+    [score.kind === 'lite' ? 'In tune' : 'Pitch', score.pitch],
     ['Timing', score.timing],
     ['Steadiness', score.stability],
     ['Completion', score.completion],
@@ -44,7 +45,8 @@ export function ScoreReveal({ score, name, best, isBest, compact }: { score: Sco
         </ul>
       </div>
       <p className="reveal-foot">
-        {score.kind === 'lite' ? 'Lite scoring: this song has no melody data, so pitch is not judged. Timing, steadiness and completion only.' : 'Scored against the melody, any octave.'}
+        {score.lines ? `${score.perfect} of ${score.lines} lines perfect. ` : ''}
+        {score.kind === 'lite' ? 'This song has no melody data, so pitch means how in tune you held your notes.' : 'Scored against the melody, any octave.'}
         {score.offsetMs !== 0 && ` Your device's ${Math.abs(score.offsetMs)} ms delay was corrected for.`}
         {isBest ? ' New personal best.' : best != null ? ` Personal best: ${best}.` : ''}
       </p>

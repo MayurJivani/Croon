@@ -172,12 +172,9 @@ test('room: four clients, fair queue, shared timeline, server scoring, late join
   await settle();
   assert.deepEqual(stage.state.view!.queue.map((q) => q.song.key), ['hb:twinkle-twinkle', 'hb:jingle-bells', 'hb:clementine']);
 
-  // Start waits for the next singer's mic; only the host can start, even once everyone is ready.
+  // The room shows who still has no mic, but never waits for one; only the host can start.
   await settle();
   assert.deepEqual(stage.state.view!.next, { singers: [annPid], needsMic: true, waiting: [annPid] });
-  assert.equal((await host.emit('control', { action: 'start' })).error, 'Waiting for Ann to set up their mic.');
-  await a.emit('micStatus', { status: 'calibrating' });
-  assert.equal((await host.emit('control', { action: 'start' })).error, 'Waiting for Ann to set up their mic.', 'calibrating is not ready');
   assert.ok((await a.emit('micStatus', { status: 'ready' })).ok);
   assert.equal((await stage.emit('micStatus', { status: 'ready' })).error, 'The stage screen does not sing.');
   await settle();
@@ -232,9 +229,7 @@ test('room: four clients, fair queue, shared timeline, server scoring, late join
   const saved = await sql`select total from performances p join users u on u.id = p.user_id where u.username = 'test_ann' and p.song_key = 'hb:twinkle-twinkle'`;
   assert.equal(saved.length, 1, 'a signed-in singer\'s room score is kept');
 
-  // Next song is Bob's; the room votes it off. Bob cannot vote on his own song.
-  assert.match((await host.emit('control', { action: 'next' })).error!, /^Waiting for Bob/, 'the next singer needs a mic too');
-  await b.emit('micStatus', { status: 'ready' });
+  // Next song is Bob's, mic or not; the room votes it off. Bob cannot vote on his own song.
   assert.ok((await host.emit('control', { action: 'next' })).ok);
   await advance(5300);
   assert.equal(stage.state.view!.current!.entryId !== entryId, true);
@@ -291,7 +286,6 @@ test('room modes: duet parts, battle, group, blind, team, permissions, stage han
   // Duet: both singers must be ready before the host can start; each is scored on their own lines only.
   assert.ok((await a.emit('queueAdd', { songKey: 'hb:clementine', mode: 'duet', singers: [annPid, bobPid] })).ok);
   await a.emit('micStatus', { status: 'ready' });
-  assert.equal((await host.emit('control', { action: 'next' })).error, 'Waiting for Bob to set up their mic.');
   await b.emit('micStatus', { status: 'ready' });
   await host.emit('micStatus', { status: 'ready' }); // for the group song later
   let id = await play();
@@ -451,6 +445,37 @@ test('room seeding: only a signed-in user brings a new song in, and it can be qu
     await sql`delete from song_sources where song_key = ${`dz:${DZ}`}`;
     await sql`delete from extra_songs where deezer_id = ${DZ}`;
   }
+});
+
+test('room video: the clock follows the stage video, and the host can swap the video', async () => {
+  const { room, hostToken } = createRoom({ name: 'Video night', kind: 'party' }, clock);
+  const host = connect(), guest = connect(), stage = connect();
+  await host.emit('join', { code: room.code, name: 'Host', avatar, token: hostToken });
+  await guest.emit('join', { code: room.code, name: 'Gus', avatar });
+  await stage.emit('join', { code: room.code, name: 'Stage', avatar, stage: true });
+  assert.ok((await host.emit('queueAdd', { songKey: 'dz:531950', mode: 'solo' })).ok);
+  assert.ok((await host.emit('control', { action: 'start' })).ok, 'no mic set up: the song starts anyway');
+  await advance(5300);
+  const entryId = stage.state.view!.current!.entryId;
+  await stage.emit('stageReady', { entryId, duration: 200 });
+  await settle();
+  assert.equal(stage.state.view!.phase, 'playing');
+  await advance(20_000);
+  // The video stalled to buffer: it is 3 s behind the room's clock, so the clock moves to it.
+  await host.emit('stageClock', { entryId, pos: 15 }); // only the audio device counts
+  await settle();
+  assert.ok(Math.abs(positionAt(stage.state.view!.current!.timeline, now) - 15) > 2);
+  await stage.emit('stageClock', { entryId, pos: 15 });
+  await settle();
+  assert.ok(Math.abs(positionAt(guest.state.view!.current!.timeline, now) - 15) < 0.01, 'every phone follows the video');
+  // Swapping the video: only the host, only a video attached to the song, and it restarts from the top.
+  assert.equal((await guest.emit('swapVideo', { videoId: 'qGAGzI_17o0' })).error, 'Only the host can do that.');
+  assert.equal((await host.emit('swapVideo', { videoId: 'aaaaaaaaaaa' })).error, 'That video is not attached to this song.');
+  assert.ok((await host.emit('swapVideo', { videoId: 'qGAGzI_17o0' })).ok);
+  await settle();
+  assert.equal(stage.state.view!.phase, 'announce');
+  assert.equal((stage.state.view!.current!.song as unknown as { sources: { videoId: string }[] }).sources[0].videoId, 'qGAGzI_17o0');
+  await host.emit('control', { action: 'end' });
 });
 
 test('lyric timing for a video is saved on the server for everyone, by signed-in singers only', async () => {

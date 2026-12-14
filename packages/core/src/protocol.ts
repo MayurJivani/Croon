@@ -119,7 +119,7 @@ export const C2S = {
   lyricAnchors: z.object({ anchors: z.array(z.tuple([z.number().min(-60).max(36_000), z.number().min(-60).max(36_000)])).max(60) }),
   skipVote: z.object({}),
   cheer: z.object({}),
-  settings: z.object({ scoring: z.boolean(), maxPerPerson: z.number().int().min(1).max(10), guestsCanQueue: z.boolean(), skipRatio: z.number().min(0.3).max(1), autoAdvance: z.boolean(), stageLyricsWithVideo: z.boolean(), audioOut: z.enum(['stage', 'all']), hostRole: z.enum(['singer', 'screen']), stageLyricStyle: z.enum(['auto', ...LYRIC_STYLES]) }).partial(),
+  settings: z.object({ scoring: z.boolean(), maxPerPerson: z.number().int().min(1).max(10), guestsCanQueue: z.boolean(), skipRatio: z.number().min(0.3).max(1), autoAdvance: z.boolean(), stageLyrics: z.enum(['auto', 'on', 'off']), audioOut: z.enum(['stage', 'all']), hostRole: z.enum(['singer', 'screen']), stageLyricStyle: z.enum(['auto', ...LYRIC_STYLES]) }).partial(),
   participant: z.object({ pid: id, action: z.enum(['kick', 'promote', 'team']), team: z.enum(['A', 'B']).nullable().optional() }),
   /** Live pitch for the stage's lane: song time and MIDI (or null), at most ~12 a second. */
   live: z.object({ t: z.number().min(0).max(36_000), m: z.number().min(0).max(127).nullable() }),
@@ -127,6 +127,9 @@ export const C2S = {
   /** The audio device has buffered; it reports the real length because a video rarely matches the catalogue's. */
   stageReady: z.object({ entryId: id, duration: z.number().min(5).max(7200).optional() }),
   stageEnded: z.object({ entryId: id }),
+  /** The audio device's real position in a video, so the room's clock follows it. */
+  stageClock: z.object({ entryId: id, pos: z.number().min(0).max(36_000) }),
+  swapVideo: z.object({ videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/) }),
   roulette: z.object({}),
   micStatus: z.object({ status: z.enum(['pending', 'calibrating', 'ready']) }),
   profile: z.object({ name, avatar }),

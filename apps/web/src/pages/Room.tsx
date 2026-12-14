@@ -3,14 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Play, Pause, SkipForward, Square, Rewind, FastForward, ThumbsUp, Trash2, ChevronUp, ChevronDown, Heart, Mic, MicOff, Tv, Share2, Shuffle, Dices, Upload, Crown, UserX, Search, QrCode, Type, Volume2, VolumeX } from 'lucide-react';
+import { Play, Pause, SkipForward, Square, Rewind, FastForward, ThumbsUp, Trash2, ChevronUp, ChevronDown, Heart, Mic, MicOff, Tv, Share2, Shuffle, Dices, Upload, Crown, UserX, Search, QrCode, Type, Volume2, VolumeX, X, Plus, Timer, Film } from 'lucide-react';
 import { audioContext } from '../audio/engines.ts';
 import { AVATAR_COLORS, AVATAR_GLYPHS } from '../../../../packages/core/src/labels.ts';
 import type { Avatar as AvatarT, Participant, RoomView, SongMeta } from '../../../../packages/core/src/protocol.ts';
 import { MODES, withParts, type ModeId } from '../../../../packages/core/src/modes.ts';
 import { positionAt } from '../../../../packages/core/src/timeline.ts';
-import { mapLyrics, addAnchor, nudgeAnchors } from '../../../../packages/core/src/lyrics.ts';
-import type { Frame } from '../../../../packages/core/src/scoring.ts';
+import { mapLyrics, addAnchor, nudgeAnchors, sungEnd, lineText, targets, type Anchor, type Lyrics as LyricsT, type Target } from '../../../../packages/core/src/lyrics.ts';
+import { rateLine, lineVerdict, type Frame } from '../../../../packages/core/src/scoring.ts';
 import { useRoom, roomToken, type Reply } from '../lib/room.ts';
 import { useSongLyrics, usePrefs, DEFAULT_PREFS, useTranslation, canTranslate, type LyricPrefs } from '../lib/lyrics.ts';
 import { useGetter } from '../lib/playback.ts';
@@ -129,59 +129,125 @@ function useSingerMic(view: RoomView | null, pid: string | null, serverNow: () =
     const m = mic;
     return () => m.current?.close();
   }, []);
-  return { mic, on, setOn, level, singing };
+  return { mic, on, setOn, level, singing, frames };
 }
 
-/** How the room plays tonight. The host picks; everyone sees it. */
-function RoomSetup({ view, host, emit }: { view: RoomView; host: boolean; emit: (e: string, d?: unknown) => Promise<Reply> }) {
-  const s = view.settings;
-  if (!host) return <p className="field-hint">{s.audioOut === 'all' ? 'The track plays on every phone, in step with the stage.' : 'The track plays on the stage screen.'}{s.hostRole === 'screen' ? ' The host is running the screen, not singing.' : ''}</p>;
-  const seg = <K extends 'audioOut' | 'hostRole'>(k: K, label: string, opts: [RoomView['settings'][K], string][]) => (
-    <div className="seg" role="group" aria-label={label}>
-      {opts.map(([v, t]) => <button key={v} aria-pressed={s[k] === v} onClick={() => void emit('settings', { [k]: v })}>{t}</button>)}
-    </div>
-  );
+/** Rates each line the moment it ends, from this phone's own frames: Perfect, Great, Good or Miss. */
+function useLineRating(lyrics: LyricsT | null, frames: React.RefObject<Frame[]>, getPos: () => number, active: boolean, ts: Target[]) {
+  const [verdict, setVerdict] = useState<{ v: string; n: number } | null>(null);
+  const done = useRef(-1);
+  useEffect(() => {
+    done.current = -1;
+    setVerdict(null);
+  }, [lyrics]);
+  useEffect(() => {
+    if (!active || !lyrics) return;
+    const t = setInterval(() => {
+      const pos = getPos();
+      const i = lyrics.lines.findLastIndex((l) => sungEnd(l, lyrics.wordTimed) + 0.3 < pos);
+      if (i <= done.current) return;
+      done.current = i;
+      if (pos - sungEnd(lyrics.lines[i], lyrics.wordTimed) > 3) return; // a seek past it, not a line just sung
+      setVerdict({ v: lineVerdict(rateLine(frames.current, lyrics.lines[i], lyrics.wordTimed, ts)), n: i });
+    }, 250);
+    return () => clearInterval(t);
+  }, [active, lyrics, frames, getPos, ts]);
+  return verdict;
+}
+
+/** Host lyric sync, in plain words: nudge the whole song, or tap when a line really starts. */
+function SyncPanel({ c, lyrics, raw, getPos, emit, onClose }: { c: NonNullable<RoomView['current']>; lyrics: LyricsT; raw: LyricsT; getPos: () => number; emit: (e: string, d?: unknown) => Promise<Reply>; onClose(): void }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 300);
+    return () => clearInterval(t);
+  }, []);
+  const pos = getPos();
+  // The next line due (or the one just starting): the one the host is about to hear.
+  const i = Math.max(0, lyrics.lines.findIndex((l) => l.t > pos - 1.5));
+  const line = lyrics.lines[i];
+  const set = (anchors: Anchor[]) => void emit('lyricAnchors', { anchors });
   return (
-    <div style={{ width: '100%', textAlign: 'left', display: 'grid', gap: 8 }}>
-      <p className="field-label">Audio</p>
-      {seg('audioOut', 'Audio output', [['stage', 'Stage only'], ['all', 'Every phone, synced']])}
-      <p className="field-label">This device</p>
-      {seg('hostRole', 'Host role', [['singer', 'I sing too'], ['screen', 'Screen and controls only']])}
+    <div className="panel sync-panel">
+      <div className="row" style={{ justifyContent: 'space-between' }}><b>Fix lyric timing</b><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button></div>
+      {line && (
+        <>
+          <p className="field-hint">Tap the button the moment the singer starts this line:</p>
+          <Key tone="hot" size="lg" onClick={() => set(addAnchor(c.lyricAnchors, raw.lines[i].t, getPos()))}>“{lineText(line)}” now</Key>
+        </>
+      )}
+      <p className="field-hint">Or move all the lyrics:</p>
+      <div className="row">
+        <Key onClick={() => set(nudgeAnchors(c.lyricAnchors, 0.5))}>Lyrics too early</Key>
+        <Key onClick={() => set(nudgeAnchors(c.lyricAnchors, -0.5))}>Lyrics too late</Key>
+      </div>
+      {c.lyricAnchors.length > 0 && <button className="link-btn" onClick={() => set([])}>Reset timing</button>}
+      <p className="field-hint">Saved for everyone who plays this video.</p>
     </div>
   );
 }
 
-const MIC_LABEL = { pending: 'Mic not set up', calibrating: 'Calibrating…', ready: 'Ready' } as const;
+type Yt = Extract<SongMeta['sources'][number], { kind: 'youtube' }>;
 
-/** The next song's singers, each one's part and mic setup; the host starts once nobody is waiting. */
+/** Host swaps the video playing on the TV: another attached one, or a pasted YouTube link. */
+function VideoPanel({ c, emit, onClose }: { c: NonNullable<RoomView['current']>; emit: (e: string, d?: unknown) => Promise<Reply>; onClose(): void }) {
+  const { user } = useSession();
+  const [list, setList] = useState<Yt[]>([]);
+  const [url, setUrl] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const key = c.song.key;
+  useEffect(() => {
+    api<{ song: SongMeta }>(`/songs/${encodeURIComponent(key)}`).then((r) => setList(r.song.sources.filter((s): s is Yt => s.kind === 'youtube'))).catch(() => {});
+  }, [key]);
+  const play = async (videoId: string) => {
+    const r = await emit('swapVideo', { videoId });
+    if (r.error) setMsg(r.error);
+    else onClose();
+  };
+  const paste = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const r = await api<{ source: Yt }>(`/songs/${encodeURIComponent(key)}/sources`, { method: 'POST', body: { url } });
+      await play(r.source.videoId);
+    } catch (x) {
+      setMsg((x as Error).message);
+    }
+  };
+  const current = c.song.sources[0]?.kind === 'youtube' ? c.song.sources[0].videoId : null;
+  return (
+    <div className="panel">
+      <div className="row" style={{ justifyContent: 'space-between' }}><b>Change video</b><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button></div>
+      <Toast msg={msg} tone="error" />
+      <ul className="people">
+        {list.map((v) => (
+          <li key={v.videoId}>
+            <div className="who">{v.videoTitle}<small>{v.channel}{v.label ? ` · ${v.label}` : ''}</small></div>
+            {v.videoId === current ? <span className="field-hint">Playing</span> : <Key size="sm" onClick={() => play(v.videoId)}>Play this</Key>}
+          </li>
+        ))}
+      </ul>
+      {user && key.startsWith('dz:') ? (
+        <form className="row" onSubmit={paste}>
+          <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a YouTube link" aria-label="YouTube link" style={{ flex: 1 }} required />
+          <Key type="submit" size="sm">Use</Key>
+        </form>
+      ) : <p className="field-hint">{key.startsWith('dz:') ? 'Sign in to paste your own YouTube link.' : 'This song has no other videos.'}</p>}
+    </div>
+  );
+}
+
+/** The next song in one line, and a mic check button if it is yours. Nobody waits for a mic: without one you sing unscored. */
 function NextUp({ view, pid, calibrate }: { view: RoomView; pid: string; calibrate(): void }) {
   const n = view.next, q = view.queue[0];
   if (!n || !q) return null;
-  const host = view.hostPid === pid;
-  const who = (p: string) => view.participants.find((x) => x.pid === p);
-  const waiting = n.waiting.map((p) => who(p)?.name ?? 'a singer').join(', ');
+  const who = (p: string) => view.participants.find((x) => x.pid === p)?.name ?? 'Someone';
+  const mine = n.singers.includes(pid);
+  const me = view.participants.find((x) => x.pid === pid);
   return (
-    <div style={{ width: '100%', textAlign: 'left' }}>
-      <p className="field-label">Next: {q.song.title}{q.mode !== 'solo' ? ` · ${MODES[q.mode].name}` : ''}</p>
-      <ul className="people">
-        {n.singers.map((s, i) => {
-          const p = who(s);
-          if (!p) return null;
-          const part = MODES[q.mode].parts ? ` · Singer ${i + 1}, ${i ? 'red' : 'teal'} lines` : q.mode === 'group' ? ' · Chorus, every line' : '';
-          return (
-            <li key={s} className={p.connected ? '' : 'off'}>
-              <Avatar a={p.avatar} size={30} />
-              <div className="who">
-                {p.name}{s === pid ? ' (you)' : ''}{part}
-                <small>{!n.needsMic ? 'Scoring is off, no mic needed' : p.connected ? MIC_LABEL[p.mic] : 'Away'}</small>
-              </div>
-              {n.needsMic && <span className={`status-dot${p.connected && p.mic === 'ready' ? '' : ' off'}`} aria-hidden />}
-              {s === pid && n.needsMic && p.mic === 'pending' && <Key size="sm" tone="hot" onClick={calibrate} icon={<Mic size={14} />}>Set up my mic</Key>}
-            </li>
-          );
-        })}
-      </ul>
-      {n.waiting.length > 0 && <p className="field-hint">Waiting for {waiting} to set up their mic.{host ? ' Or turn scoring off in Settings to start without mics.' : ''}</p>}
+    <div className="next-up">
+      <p><span className="field-label">Next</span> <b>{q.song.title}</b> · {n.singers.map((s) => (s === pid ? 'you' : who(s))).join(' & ')}{q.mode !== 'solo' ? ` · ${MODES[q.mode].name}` : ''}</p>
+      {mine && n.needsMic && me?.mic !== 'ready' && <Key size="sm" tone="hot" onClick={calibrate} icon={<Mic size={14} />}>Mic check to get scored</Key>}
+      {mine && n.needsMic && me?.mic === 'ready' && <span className="field-hint"><Mic size={12} aria-hidden /> Your mic is ready</span>}
     </div>
   );
 }
@@ -194,7 +260,7 @@ function QueueTab({ view, pid, emit }: { view: RoomView; pid: string; emit: (e: 
     const r = await emit(ev, d);
     setErr(r.error ?? null);
   };
-  if (!view.queue.length) return <p className="empty">The queue is empty. Add a song from the Add tab.</p>;
+  if (!view.queue.length) return <p className="empty">Nothing queued yet. Tap Add a song.</p>;
   // Side A is this round of the mixtape (one song each); Side B is everything after it.
   const rounds = view.queue.map((q, i) => roundOf(view.queue.map((x) => ({ ...x, songKey: x.song.key, at: 0 })), i));
   const firstB = rounds.findIndex((r) => r > 0);
@@ -257,8 +323,9 @@ function AddTab({ view, pid, emit, preset }: { view: RoomView; pid: string; emit
     const r = await emit('queueAdd', { songKey, mode, singers, ...extra });
     setBusy(false);
     if (r.error) return setMsg({ t: r.error, tone: 'error' });
-    setMsg({ t: mode === 'challenge' ? 'The dice picked your song. Check the queue.' : 'Queued.', tone: 'info' });
+    setMsg({ t: mode === 'challenge' ? 'The dice picked your song. Check the queue.' : `Queued. You're number ${view.queue.length + 1}.`, tone: 'info' });
     setSong(null);
+    setQ('');
   };
   // A song brought into Croon from here goes straight into the queue, unless a partner still has to be picked.
   const seeded = (s: SongMeta) => {
@@ -285,14 +352,14 @@ function AddTab({ view, pid, emit, preset }: { view: RoomView; pid: string; emit
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div>
-        <p className="field-label" style={{ marginBottom: 8 }}>How do you want to sing it?</p>
-        <div className="mode-pick" role="group" aria-label="Game mode">
+      <details>
+        <summary className="field-label" style={{ cursor: 'pointer' }}>Singing: {MODES[mode].name} · change</summary>
+        <div className="mode-pick" role="group" aria-label="Game mode" style={{ marginTop: 8 }}>
           {(Object.keys(MODES) as ModeId[]).filter((m) => m !== 'roulette').map((m) => (
             <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}><b>{MODES[m].name}</b><span>{MODES[m].blurb}</span></button>
           ))}
         </div>
-      </div>
+      </details>
       {(needsPartner || mode === 'team') && (
         <Field label={needsPartner ? 'Sing with' : 'Partner (optional)'}>
           <select value={partner} onChange={(e) => setPartner(e.target.value)}>
@@ -320,7 +387,8 @@ function AddTab({ view, pid, emit, preset }: { view: RoomView; pid: string; emit
           <ul className="shelf">
             {results.map((s) => (
               <li key={s.key}>
-                <button className="spine" onClick={() => setSong(s)}>
+                {/* One tap queues it; only a duet or battle without a partner stops to ask. */}
+                <button className="spine" disabled={busy} onClick={() => (needsPartner && !partner ? setSong(s) : void add(s.key))}>
                   <i className="spine-band" style={{ background: genreInk(s.genre) }} />
                   <b className="spine-title">{s.title}</b>
                   <span className="spine-artist">{s.artist}</span>
@@ -400,13 +468,24 @@ function BoardTab({ view }: { view: RoomView }) {
 function SettingsTab({ view, emit }: { view: RoomView; emit: (e: string, d?: unknown) => Promise<Reply> }) {
   const s = view.settings;
   const set = (p: object) => void emit('settings', p);
+  const seg = <K extends 'audioOut' | 'hostRole' | 'stageLyrics'>(k: K, label: string, opts: [RoomView['settings'][K], string][]) => (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      <div className="seg" role="group" aria-label={label}>
+        {opts.map(([v, t]) => <button key={v} aria-pressed={s[k] === v} onClick={() => set({ [k]: v })}>{t}</button>)}
+      </div>
+    </div>
+  );
   return (
     <div className="form" style={{ maxWidth: 'none' }}>
+      {seg('stageLyrics', 'Lyrics under videos on the TV', [['auto', 'Auto'], ['on', 'Show'], ['off', 'Video only']])}
+      <p className="field-hint" style={{ marginTop: -10 }}>Auto hides them when the video already has its own words.</p>
+      {seg('audioOut', 'Music plays on', [['stage', 'TV only'], ['all', 'Every phone']])}
+      {seg('hostRole', 'You (the host)', [['singer', 'Sing too'], ['screen', 'Just run it']])}
       <label className="check"><input type="checkbox" checked={s.scoring} onChange={(e) => set({ scoring: e.target.checked })} /> Scoring on</label>
+      <label className="check"><input type="checkbox" checked={s.autoAdvance} onChange={(e) => set({ autoAdvance: e.target.checked })} /> Start the next song by itself</label>
       <label className="check"><input type="checkbox" checked={s.guestsCanQueue} onChange={(e) => set({ guestsCanQueue: e.target.checked })} /> Guests can add songs</label>
-      <label className="check"><input type="checkbox" checked={s.autoAdvance} onChange={(e) => set({ autoAdvance: e.target.checked })} /> Start the next song automatically after results</label>
-      <label className="check"><input type="checkbox" checked={s.stageLyricsWithVideo} onChange={(e) => set({ stageLyricsWithVideo: e.target.checked })} /> Show Croon's lyrics beside videos on the stage (never over karaoke or lyric videos, which have their own)</label>
-      <label className="range-row"><span>Stage lyrics</span>
+      <label className="range-row"><span>Lyric style</span>
         <select value={s.stageLyricStyle} onChange={(e) => set({ stageLyricStyle: e.target.value as RoomView['settings']['stageLyricStyle'] })} aria-label="Stage lyric style">
           {[['auto', 'Pick by song'], ...STYLES].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -438,6 +517,7 @@ export default function Room() {
   const [showQr, setShowQr] = useState(false);
   const [toast, setToast] = useState<{ t: string; tone: 'info' | 'error' } | null>(null);
   const [showLyricOpts, setShowLyricOpts] = useState(false);
+  const [panel, setPanel] = useState<'sync' | 'video' | null>(null);
   const [audioJoined, setAudioJoined] = useState(false);
   const [phoneMute, setPhoneMute] = useState<boolean | null>(null);
   const singer = useSingerMic(view, pid, serverNow, live, emit);
@@ -468,6 +548,10 @@ export default function Room() {
     if (r.error) setToast({ t: r.error, tone: 'error' });
     return r;
   }, [emit]);
+  const myPartNo = c && pid && MODES[c.mode].parts ? c.singers.indexOf(pid) + 1 : 0;
+  const myTargets = useMemo(() => (lyrics?.pitched ? targets(lyrics, myPartNo) : []), [lyrics, myPartNo]);
+  const verdict = useLineRating(lyrics, singer.frames, getPos, singer.on && singer.singing && view?.phase === 'playing', myTargets);
+  useEffect(() => setPanel(null), [c?.entryId]);
 
   if (!me) return <JoinGate code={code} prefill={prefill} auto={auto.current} onJoin={setMe} />;
   if (status === 'kicked') return <div className="join-gate"><h1>You were removed</h1><p className="empty">The host removed you from room {code}.</p><Link to="/" className="key key-md"><span>Back to the lounge</span></Link></div>;
@@ -514,11 +598,11 @@ export default function Room() {
         {calib && <div style={{ padding: 12 }}><Calibrate onClose={() => setCalib(false)} onReady={(m) => { singer.mic.current = m; singer.setOn(true); setCalib(false); }} /></div>}
         {!c && (
           <div className="results-card">
-            <p className="headline">{!view.queue.length ? 'Queue a song to get going' : host ? (view.next?.waiting.length ? 'Waiting for the singers' : 'Everyone is ready') : 'Waiting for host'}</p>
+            <p className="headline">{!view.queue.length ? 'Add a song to get going' : host ? 'Ready when you are' : 'The host will start soon'}</p>
             <NextUp view={view} pid={pid} calibrate={() => setCalib(true)} />
-            <RoomSetup view={view} host={host} emit={doEmit} />
-            {host && <Key tone="hot" size="lg" onClick={() => doEmit('control', { action: 'start' })} disabled={!view.queue.length || !!view.next?.waiting.length} icon={<Play size={18} />}>Start the first song</Key>}
-            {host && <Key onClick={() => doEmit('roulette')} icon={<Dices size={16} />}>Party roulette</Key>}
+            {!view.queue.length && <Key tone="hot" size="lg" onClick={() => setTab('add')} icon={<Plus size={18} />}>Add a song</Key>}
+            {host && view.queue.length > 0 && <Key tone="hot" size="lg" onClick={() => doEmit('control', { action: 'start' })} icon={<Play size={18} />}>Start</Key>}
+            {host && <Key tone="ghost" size="sm" onClick={() => doEmit('roulette')} icon={<Dices size={14} />}>Party roulette</Key>}
           </div>
         )}
         {c && (
@@ -536,6 +620,11 @@ export default function Room() {
                 )}
               </div>
             )}
+            <AnimatePresence>
+              {verdict && view.phase === 'playing' && (
+                <motion.div key={verdict.n} className={`line-verdict v-${verdict.v.toLowerCase()}`} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} role="status">{verdict.v}</motion.div>
+              )}
+            </AnimatePresence>
             {!singer.singing && singers.length > 0 && view.phase !== 'announce' && (
               <div className="singing-now">{singers.map((p) => <Avatar key={p.pid} a={p.avatar} size={24} />)} <b>{singers.map((p) => p.name).join(' & ')}</b> {view.phase === 'results' ? 'just sang' : 'on the mic'}</div>
             )}
@@ -587,26 +676,25 @@ export default function Room() {
                 <Key size="sm" onClick={() => doEmit('control', { action: 'skip' })} icon={<SkipForward size={14} />}>Skip</Key>
               </>
             )}
-            {view.phase === 'results' && <Key size="sm" tone="hot" onClick={() => doEmit('control', { action: 'next' })} disabled={!view.queue.length || !!view.next?.waiting.length} icon={<SkipForward size={14} />}>Next song</Key>}
+            {view.phase === 'results' && <Key size="sm" tone="hot" onClick={() => doEmit('control', { action: 'next' })} disabled={!view.queue.length} icon={<SkipForward size={14} />}>Next song</Key>}
             <Key size="sm" tone="ghost" onClick={() => doEmit('control', { action: 'end' })} icon={<Square size={14} />}>End song</Key>
-            {view.phase === 'playing' && lyrics && !c.song.key.startsWith('hb:') && (
-              <span className="offset">
-                Lyrics
-                <Key size="sm" onClick={() => doEmit('lyricAnchors', { anchors: nudgeAnchors(c.lyricAnchors, -0.25) })} aria-label="Lyrics earlier">−0.25s</Key>
-                <span className="num">{c.lyricAnchors.length ? `${c.lyricAnchors.length} sync pts` : 'As timed'}</span>
-                <Key size="sm" onClick={() => doEmit('lyricAnchors', { anchors: nudgeAnchors(c.lyricAnchors, 0.25) })} aria-label="Lyrics later">+0.25s</Key>
-                <Key size="sm" onClick={() => lyr.lyrics?.lines[0] && doEmit('lyricAnchors', { anchors: addAnchor(c.lyricAnchors, lyr.lyrics.lines[0].t, getPos()) })}>First line now</Key>
-              </span>
-            )}
+            {view.phase === 'playing' && lyrics && lyr.lyrics && !c.song.key.startsWith('hb:') && <Key size="sm" tone="ghost" down={panel === 'sync'} onClick={() => setPanel(panel === 'sync' ? null : 'sync')} icon={<Timer size={14} />}>Lyrics off?</Key>}
+            {(view.phase === 'playing' || view.phase === 'announce') && c.song.sources[0]?.kind === 'youtube' && <Key size="sm" tone="ghost" down={panel === 'video'} onClick={() => setPanel(panel === 'video' ? null : 'video')} icon={<Film size={14} />}>Change video</Key>}
           </div>
         )}
+        {host && c && panel === 'sync' && lyrics && lyr.lyrics && view.phase === 'playing' && <div style={{ padding: '0 12px 12px' }}><SyncPanel c={c} lyrics={lyrics} raw={lyr.lyrics} getPos={getPos} emit={doEmit} onClose={() => setPanel(null)} /></div>}
+        {host && c && panel === 'video' && <div style={{ padding: '0 12px 12px' }}><VideoPanel c={c} emit={doEmit} onClose={() => setPanel(null)} /></div>}
       </section>
 
       <div className="tabs" role="tablist">
         {(['queue', 'add', 'people', 'board', ...(host ? ['settings'] : [])] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t as typeof tab)}>{t === 'queue' ? `Queue${view.queue.length ? ` ${view.queue.length}` : ''}` : t[0].toUpperCase() + t.slice(1)}</button>
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t as typeof tab)}>{t === 'queue' ? `Queue${view.queue.length ? ` ${view.queue.length}` : ''}` : t === 'board' ? 'Scores' : t[0].toUpperCase() + t.slice(1)}</button>
         ))}
       </div>
+      {/* Adding a song is always one tap away, even mid-song with the lyrics filling the screen. */}
+      {tab !== 'add' && (view.settings.guestsCanQueue || host) && (
+        <button className="fab" onClick={() => { setTab('add'); requestAnimationFrame(() => document.querySelector('[role=tabpanel]')?.scrollIntoView({ behavior: 'smooth' })); }}><Plus size={18} /> Add a song</button>
+      )}
       <div role="tabpanel">
         {tab === 'queue' && <QueueTab view={view} pid={pid} emit={emit} />}
         {tab === 'add' && <AddTab view={view} pid={pid} emit={emit} preset={sp.get('add')} />}

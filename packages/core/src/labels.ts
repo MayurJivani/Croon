@@ -17,8 +17,8 @@ export type RoomSettings = {
   guestsCanQueue: boolean;
   skipRatio: number;
   autoAdvance: boolean;
-  /** Lyrics drawn on the stage beside a karaoke video (they can never cover the video). */
-  stageLyricsWithVideo: boolean;
+  /** Croon's lyrics under a video on the stage: auto (only when the video has none of its own), always, or never (video only). */
+  stageLyrics: 'auto' | 'on' | 'off';
   /** Where the track plays: only the stage (or the host's device without one), or on every phone in step with it. */
   audioOut: 'stage' | 'all';
   /** The host sings like everyone else, or the host's device is only the screen and the controls. */
@@ -27,7 +27,7 @@ export type RoomSettings = {
   stageLyricStyle: 'auto' | LyricStyle;
 };
 
-export const DEFAULT_SETTINGS: RoomSettings = { scoring: true, maxPerPerson: 3, guestsCanQueue: true, skipRatio: 0.6, autoAdvance: false, stageLyricsWithVideo: true, audioOut: 'stage', hostRole: 'singer', stageLyricStyle: 'auto' };
+export const DEFAULT_SETTINGS: RoomSettings = { scoring: true, maxPerPerson: 3, guestsCanQueue: true, skipRatio: 0.6, autoAdvance: false, stageLyrics: 'auto', audioOut: 'stage', hostRole: 'singer', stageLyricStyle: 'auto' };
 
 /** Avatar glyphs are names of drawn icons (the web maps them to its icon set), never emoji. */
 export const AVATAR_GLYPHS = ['mic', 'music', 'star', 'heart', 'moon', 'sun', 'zap', 'flame', 'crown', 'guitar', 'drum', 'headphones'] as const;

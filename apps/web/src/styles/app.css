@@ -446,6 +446,14 @@ select:focus, input:focus, textarea:focus { outline: 3px solid var(--marigold); 
 .swatches button { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
 .swatches button[aria-pressed='true'] { border-color: var(--text); }
 .cheer-btn { position: relative; }
+.fab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 30; display: inline-flex; align-items: center; gap: 8px; padding: 14px 20px; border: 0; border-radius: 999px; background: var(--tomato); color: var(--card-ink); font: 800 15px/1 var(--ui); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); cursor: pointer; }
+@media (max-width: 760px) { .fab { bottom: calc(70px + env(safe-area-inset-bottom)); } } /* above the app's tab bar */
+.line-verdict { align-self: center; margin: 6px auto 0; padding: 6px 16px; border-radius: 999px; font: 900 18px/1 var(--display); letter-spacing: 0.08em; text-transform: uppercase; background: var(--shell-3); }
+.line-verdict.v-perfect { background: var(--marigold); color: var(--card-ink); }
+.line-verdict.v-great { background: #2ec4b6; color: var(--card-ink); }
+.line-verdict.v-miss { color: var(--muted); }
+.next-up { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.sync-panel .key { text-transform: none; }
 .mic-meter { display: flex; align-items: center; gap: 10px; padding: 10px 16px; font-size: 13px; color: var(--muted); }
 .mic-meter .meter { flex: 1; }
 .meter { height: 8px; background: var(--shell-0); border-radius: 4px; overflow: hidden; }
@@ -478,13 +486,20 @@ select:focus, input:focus, textarea:focus { outline: 3px solid var(--marigold); 
 .stage-join b { display: block; font: 900 clamp(30px, 3vw, 60px)/1 var(--display); font-stretch: 70%; letter-spacing: 0.2em; color: var(--marigold); }
 .stage-join .qr { background: var(--card); padding: 8px; border-radius: 8px; line-height: 0; }
 .stage-mid { display: grid; grid-template-columns: 1fr; align-content: center; gap: 2vh; min-height: 0; }
-.stage-mid.with-video { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: center; gap: 3vw; }
+/* A video fills the middle; Croon's lyrics, when on, sit in a strip under it. */
+.stage-mid.has-video { grid-template-rows: minmax(0, 1fr); align-content: stretch; }
+.stage-mid.with-video { grid-template-rows: minmax(0, 1fr) auto; gap: 1.5vh; }
+.stage-mid.has-video > div:first-child { min-height: 0; display: grid; place-items: center; }
+.stage-mid.has-video .video-wrap { height: 100%; width: auto; max-width: 100%; }
 .stage-mid .video-wrap { border-radius: 10px; overflow: hidden; }
+.stage .with-video .lyrics { text-align: center; }
+.stage .with-video .lyr-line.past, .stage .with-video .lyr-line.next ~ .lyr-line.next { display: none; }
 .stage-mid .lyrics { padding: 0; }
 .stage .lyr-line.now { font-size: calc(clamp(40px, 6.4vw, 140px) * var(--lyr-scale)); }
 .stage .lyr-line.next { font-size: calc(clamp(24px, 3.2vw, 64px) * var(--lyr-scale)); }
 .stage .lyr-line.past { font-size: calc(clamp(20px, 2.4vw, 48px) * var(--lyr-scale)); }
-.stage .with-video .lyr-line.now { font-size: calc(clamp(30px, 3.6vw, 80px) * var(--lyr-scale)); }
+.stage .with-video .lyr-line.now { font-size: calc(clamp(26px, 3vw, 64px) * var(--lyr-scale)); }
+.stage .with-video .lyr-line.next { font-size: calc(clamp(18px, 1.8vw, 38px) * var(--lyr-scale)); }
 .stage .s-karaoke .lyr-line.now, .stage .s-karaoke .lyr-line.next, .stage .s-karaoke .lyr-line.past { font-size: calc(clamp(34px, 4.6vw, 96px) * var(--lyr-scale)); }
 .stage-bottom { display: grid; grid-template-columns: auto 1fr minmax(320px, 34vw); gap: 3vw; align-items: end; }
 .stage-singer { display: flex; align-items: center; gap: 1.4vw; }
@@ -513,7 +528,8 @@ select:focus, input:focus, textarea:focus { outline: 3px solid var(--marigold); 
 .tap-to-start div { text-align: center; display: flex; flex-direction: column; gap: 20px; align-items: center; max-width: 520px; padding: 20px; }
 @media (max-width: 900px) {
   .stage { position: static; min-height: 100dvh; grid-template-rows: auto auto auto; cursor: default; }
-  .stage-mid.with-video, .stage-idle { grid-template-columns: 1fr; }
+  .stage-idle { grid-template-columns: 1fr; }
+  .stage-mid.has-video .video-wrap { width: 100%; height: auto; }
   .stage-bottom { grid-template-columns: 1fr; }
 }
 

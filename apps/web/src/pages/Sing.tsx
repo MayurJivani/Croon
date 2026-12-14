@@ -151,7 +151,7 @@ export default function Sing() {
     mic.current?.stop();
     if (!scoring || !song || !lyr.lyrics) return;
     const fr = frames.current;
-    if (!fr.some((f) => f[1] !== null)) return setResult({ score: { kind: 'lite', total: 0, pitch: null, timing: 0, stability: 0, completion: 0, consistency: 0, offsetMs: 0, grade: 'D' }, best: null, isBest: false, saved: false });
+    if (!fr.some((f) => f[1] !== null)) return setResult({ score: { kind: 'lite', total: 0, pitch: null, timing: 0, stability: 0, completion: 0, consistency: 0, offsetMs: 0, perfect: 0, lines: 0, grade: 'D' }, best: null, isBest: false, saved: false });
     if (song.key.startsWith('hb:') || song.key.startsWith('dz:')) {
       try {
         const r = await api<{ score: Score; personalBest: number | null; isBest: boolean; saved: boolean }>('/performances', { method: 'POST', body: { songKey: song.key, mode, frames: fr, lyricAnchors: anchors } });
@@ -163,7 +163,7 @@ export default function Sing() {
       // A guest's own file is scored here and not saved: there is no catalogue song to rank it against.
       const timed = mapLyrics(lyr.lyrics, anchors);
       const tt = targets(timed);
-      setResult({ score: timed.pitched && tt.length ? scoreFull(fr, tt) : scoreLite(fr, timed.lines), best: null, isBest: false, saved: false });
+      setResult({ score: timed.pitched && tt.length ? scoreFull(fr, tt, timed.lines, timed.wordTimed) : scoreLite(fr, timed.lines, timed.wordTimed), best: null, isBest: false, saved: false });
     }
   }, [scoring, song, lyr.lyrics, mode, anchors]);
 

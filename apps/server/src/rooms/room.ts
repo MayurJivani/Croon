@@ -5,7 +5,7 @@ import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypt
 import { addEntry, moveEntry, removeEntry, toggleVote, skipThreshold, type QueueEntry } from '../../../../packages/core/src/queue.ts';
 import { MODES, withParts, type ModeId } from '../../../../packages/core/src/modes.ts';
 import { stopped, play, pause, seek, positionAt } from '../../../../packages/core/src/timeline.ts';
-import { parseLrc, parseUltrastar, targets, mapLyrics, type Anchor, type Lyrics } from '../../../../packages/core/src/lyrics.ts';
+import { parseLrc, parseUltrastar, targets, mapLyrics, burnedLyrics, type Anchor, type Lyrics } from '../../../../packages/core/src/lyrics.ts';
 import { scoreFull, scoreLite, maxFrames, type Frame, type Score } from '../../../../packages/core/src/scoring.ts';
 import { DEFAULT_SETTINGS, type Avatar, type MicStatus, type Participant, type Performance, type Phase, type RoomSettings, type RoomView, type SongMeta } from '../../../../packages/core/src/protocol.ts';
 
@@ -276,9 +276,8 @@ export class Room {
     switch (action) {
       case 'start':
       case 'next': {
+        // A singer without a mic set up is not waited for; they sing unscored.
         if (this.phase === 'announce' || this.phase === 'playing') throw new RoomError('A song is already on.');
-        const waiting = this.nextUp()?.waiting ?? [];
-        if (waiting.length) throw new RoomError(`Waiting for ${waiting.map((p) => this.participants.get(p)?.name ?? 'a singer').join(' and ')} to set up their mic.`);
         return this.startNext();
       }
       case 'play':
@@ -384,6 +383,38 @@ export class Room {
     this.endTimer = this.deps.clock.set(() => this.current?.entryId === id && this.phase === 'playing' && this.finish('ended'), Math.max(0, left * 1000) + 4000);
   }
 
+  /**
+   * The audio device says where a video really is. YouTube cannot nudge its speed and stalls to
+   * buffer, so the room's clock follows the video instead of the other way round; lyrics and
+   * scoring on every phone then match what the room hears.
+   */
+  stageClock(by: string, entryId: string, pos: number) {
+    const c = this.current;
+    if (by !== this.audioOwner || c?.entryId !== entryId || this.phase !== 'playing' || !c.timeline.playing) return;
+    const now = this.deps.clock.now();
+    if (Math.abs(pos - positionAt(c.timeline, now)) < 0.25) return;
+    c.timeline = seek(c.timeline, now, pos);
+    this.armEndTimer();
+    this.changed();
+  }
+
+  /** The host swaps the current song's video for another one attached to the song; it restarts from the top. */
+  swapVideo(by: string, videoId: string) {
+    this.requireHost(by);
+    const c = this.current;
+    if (!c || (this.phase !== 'announce' && this.phase !== 'playing')) throw new RoomError('Nothing is playing.');
+    const all = this.deps.song(c.song.key)?.sources ?? [];
+    const src = all.find((s) => s.kind === 'youtube' && s.videoId === videoId);
+    if (!src || src.kind !== 'youtube') throw new RoomError('That video is not attached to this song.');
+    c.song = { ...c.song, sources: [src, ...all.filter((s) => s !== src)], hasBurnedLyrics: burnedLyrics(src) };
+    c.lyricAnchors = src.lyricAnchors ?? [];
+    this.clearTimers();
+    c.timeline = stopped(0);
+    this.phase = 'announce';
+    this.timer(() => this.awaitReady(), 1500);
+    this.changed();
+  }
+
   stageEnded(by: string, entryId: string) {
     if (by !== this.audioOwner || this.current?.entryId !== entryId || this.phase !== 'playing') return;
     this.finish('ended');
@@ -432,9 +463,9 @@ export class Room {
         const fr = c.frames.get(pid);
         if (!fr || !parted || !fr.some((f) => f[1] !== null)) continue;
         const part = MODES[c.mode].parts ? i + 1 : 0;
-        const shifted = fr;
         const ts = targets(parted, part);
-        const score = parted.pitched && ts.length ? scoreFull(shifted, ts) : scoreLite(shifted, parted.lines.filter((l) => !part || !l.part || l.part === part));
+        const mine = parted.lines.filter((l) => !part || !l.part || l.part === part);
+        const score = parted.pitched && ts.length ? scoreFull(fr, ts, mine, parted.wordTimed) : scoreLite(fr, mine, parted.wordTimed);
         c.scores[pid] = score;
         const m = this.participants.get(pid);
         if (!m) continue;
@@ -456,10 +487,8 @@ export class Room {
     const id = this.current?.entryId;
     this.timer(() => {
       if (this.current?.entryId === id && this.phase === 'results') {
-        // Next singers without a mic set up: stay on the results until the host starts it.
-        if (this.queue.length) {
-          if (!this.nextUp()?.waiting.length) this.startNext();
-        } else {
+        if (this.queue.length) this.startNext();
+        else {
           this.phase = 'lobby';
           this.current = null;
           this.changed();

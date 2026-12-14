@@ -303,9 +303,9 @@ export function vocalRange(l: Lyrics): [number, number] | null {
 export const burnedLyrics = (s: Source | undefined): boolean =>
   s?.kind === 'youtube' && (s.label === 'karaoke' || /karaoke|\blyrics?\b/i.test(`${s.videoTitle} ${s.channel}`)) && !/\b(no|without)\s+lyrics\b/i.test(s.videoTitle);
 
-/** Whether the stage draws Croon's lyrics: always for audio, beside a video only when it has no words of its own. */
-export const stageShowsLyrics = (song: Pick<SongMeta, 'sources' | 'hasBurnedLyrics'>, besideVideo: boolean) =>
-  song.sources[0]?.kind !== 'youtube' || (besideVideo && !song.hasBurnedLyrics);
+/** Whether the stage draws Croon's lyrics: always for audio; with a video as the host set it, 'auto' only when the video has no words of its own. */
+export const stageShowsLyrics = (song: Pick<SongMeta, 'sources' | 'hasBurnedLyrics'>, mode: 'auto' | 'on' | 'off') =>
+  song.sources[0]?.kind !== 'youtube' || mode === 'on' || (mode === 'auto' && !song.hasBurnedLyrics);
 
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 export const noteName = (midi: number) => `${NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;

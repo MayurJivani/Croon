@@ -190,6 +190,8 @@ export function attachRealtime(http: HttpServer) {
     on('settings', (d) => r().updateSettings(p(), d));
     on('stageReady', (d) => r().stageReady(p(), d.entryId, d.duration));
     on('stageEnded', (d) => r().stageEnded(p(), d.entryId));
+    on('stageClock', (d) => r().stageClock(p(), d.entryId, d.pos));
+    on('swapVideo', (d) => r().swapVideo(p(), d.videoId));
     on('frames', (d) => r().frames(p(), d.entryId, d.frames));
     on('micStatus', (d) => r().micStatus(p(), d.status));
     on('roulette', () => ({ ok: true, id: r().queueAdd(p(), { songKey: 'random', mode: 'roulette' }).id }));

@@ -73,7 +73,7 @@ meRouter.post('/performances', json({ limit: '512kb' }), writeLimiter, validate(
   if (!lyrics) throw new HttpError(400, 'This song has no timed lyrics to score against.');
   const frames = req.body.frames as Frame[];
   const ts = targets(lyrics);
-  const score = lyrics.pitched && ts.length ? scoreFull(frames, ts) : scoreLite(frames, lyrics.lines);
+  const score = lyrics.pitched && ts.length ? scoreFull(frames, ts, lyrics.lines, lyrics.wordTimed) : scoreLite(frames, lyrics.lines, lyrics.wordTimed);
   const seconds = Math.min(song.duration, frames.length ? frames[frames.length - 1][0] : 0);
   if (!req.session.userId || !frames.some((f) => f[1] !== null)) return res.json({ score, saved: false, personalBest: null, isBest: false });
   const saved = await savePerformance({ userId: req.session.userId, songKey: song.key, mode: req.body.mode, score, seconds });

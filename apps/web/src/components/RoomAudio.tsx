@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { RoomView } from '../../../../packages/core/src/protocol.ts';
 import { useEngine, useFollow } from '../lib/playback.ts';
 import { roomToken, type Reply } from '../lib/room.ts';
+import { positionAt } from '../../../../packages/core/src/timeline.ts';
 import { HouseEngine, type Engine } from '../audio/engines.ts';
 
 type Props = {
@@ -60,7 +61,17 @@ export function RoomAudio({ view, serverNow, emit, stage, volume = 1, guide = tr
   }, [engine, entryId, emit, follower]);
 
   const timeline = useMemo(() => (view.phase === 'playing' ? c?.timeline ?? null : null), [view.phase, c?.timeline]);
-  useFollow(engine, timeline, serverNow, view.phase === 'playing', follower ? 0.15 : undefined);
+  // A video owner leads instead: it seeks only on real jumps (the host seeking) and reports where it is.
+  const leads = src?.kind === 'youtube' && !follower;
+  useFollow(engine, timeline, serverNow, view.phase === 'playing', follower ? 0.15 : leads ? 2 : undefined);
+  useEffect(() => {
+    if (!leads || !engine || !entryId || !timeline?.playing) return;
+    const t = window.setInterval(() => {
+      const target = positionAt(timeline, serverNow());
+      if (target > 1 && engine.playing() && Math.abs(engine.position() - target) > 0.25) void emit('stageClock', { entryId, pos: engine.position() });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [leads, engine, entryId, timeline, serverNow, emit]);
   useEffect(() => {
     if (view.phase !== 'playing' && engine?.playing()) engine.pause();
   }, [view.phase, engine]);

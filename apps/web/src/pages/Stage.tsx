@@ -92,7 +92,7 @@ export default function Stage() {
   const singers = c ? (c.singers.map(person).filter(Boolean) as Participant[]) : [];
   const isVideo = c?.song.sources[0]?.kind === 'youtube';
   // Karaoke and lyric videos carry their own words: Croon's would only double them.
-  const showLyrics = !!c && stageShowsLyrics(c.song, view.settings.stageLyricsWithVideo);
+  const showLyrics = !!c && stageShowsLyrics(c.song, view.settings.stageLyrics);
   const sideLyrics = isVideo && showLyrics;
   const trailList = singers.map((s) => trails.current.get(s.pid) ?? []);
   const upNext = view.queue.slice(0, 3);
@@ -115,7 +115,7 @@ export default function Stage() {
         </div>
       </header>
 
-      <section className={`stage-mid${sideLyrics && view.phase === 'playing' ? ' with-video' : ''}`}>
+      <section className={`stage-mid${isVideo && view.phase === 'playing' ? ' has-video' : ''}${sideLyrics && view.phase === 'playing' ? ' with-video' : ''}`}>
         {/* The stage owns the speakers. A YouTube player must stay visible and uncovered. */}
         {c && (view.phase === 'announce' || view.phase === 'playing') && (
           <div style={view.phase === 'announce' || !isVideo ? { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0, pointerEvents: 'none' } : undefined}>

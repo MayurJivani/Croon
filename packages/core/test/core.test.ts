@@ -5,7 +5,7 @@ import { HOUSE_BAND, compile } from '../src/houseband.ts';
 import { positionAt, play, pause, seek, clockOffset, correction, stopped } from '../src/timeline.ts';
 import { addEntry, toggleVote, roundOf, moveEntry, skipThreshold, type QueueEntry } from '../src/queue.ts';
 import { yin, freqToMidi, rms, PITCH_LAG } from '../src/pitch.ts';
-import { scoreFull, scoreLite, pcDistance, type Frame } from '../src/scoring.ts';
+import { scoreFull, scoreLite, pcDistance, rateLine, lineVerdict, intonation, type Frame } from '../src/scoring.ts';
 import { MODES, withParts } from '../src/modes.ts';
 import { romanize, needsRoman } from '../src/romanize.ts';
 
@@ -134,10 +134,29 @@ test('scoring is fair: octave and latency do not cost points, silence does', () 
   const silent = scoreFull([], ts);
   assert.equal(silent.total, 0);
   assert.equal(pcDistance(60, 72), 0);
-  const lite = scoreLite(sing(0, 0), song.lyrics.lines);
+  const lite = scoreLite(sing(0, 0), song.lyrics.lines, true);
   assert.equal(lite.kind, 'lite');
-  assert.equal(lite.pitch, null, 'lite scoring never claims pitch accuracy');
+  assert.ok(lite.pitch! >= 90, `in tune ${lite.pitch}`);
   assert.ok(lite.total > 80, `lite ${lite.total}`);
+});
+
+test('scoring counts perfect lines and hears singing between semitones as out of tune', () => {
+  const song = compile(HOUSE_BAND.find((s) => s.slug === 'twinkle-twinkle')!);
+  const ts = targets(song.lyrics), lines = song.lyrics.lines;
+  const sing = (detune: number, every = 1): Frame[] => {
+    const f: Frame[] = [];
+    for (const n of ts) for (let t = n.t; t < n.t + n.d; t += 0.04) f.push([t, n.note + (Math.round(t * 25) % every ? detune : 0)]);
+    return f;
+  };
+  const good = scoreFull(sing(0), ts, lines);
+  assert.equal(good.lines, lines.length);
+  assert.equal(good.perfect, lines.length, 'every line perfect');
+  assert.equal(scoreFull([], ts, lines).perfect, 0);
+  assert.equal(rateLine([], lines[0], true), 0);
+  assert.equal(lineVerdict(rateLine(sing(0), lines[0], true, ts)), 'Perfect');
+  // Half the frames a quarter tone off: in tune drops, a whole song uniformly sharp does not.
+  assert.ok(intonation(sing(0.5, 2)) < 0.6, 'wobbling between semitones');
+  assert.ok(intonation(sing(0.3)) > 0.95, 'consistently sharp is still in tune with itself');
 });
 
 test('calibration: a fake mic that answers N ms late is measured within 20 ms', () => {
@@ -193,10 +212,11 @@ test('videos with their own lyrics get no stage overlay', () => {
   assert.equal(burnedLyrics(yt('Song Karaoke (No Lyrics)', 'karaoke')), false, 'says it has none');
   assert.equal(burnedLyrics({ kind: 'house', slug: 'x' }), false);
   const song = (src: Parameters<typeof burnedLyrics>[0]) => ({ sources: src ? [src] : [], hasBurnedLyrics: burnedLyrics(src) });
-  assert.equal(stageShowsLyrics(song(yt('Song (Karaoke Version)', 'karaoke')), true), false, 'burned in: no overlay even with the setting on');
-  assert.equal(stageShowsLyrics(song(yt('Song (Instrumental)', 'instrumental')), true), true);
-  assert.equal(stageShowsLyrics(song(yt('Song (Instrumental)', 'instrumental')), false), false, 'the host turned it off');
-  assert.equal(stageShowsLyrics(song({ kind: 'house', slug: 'x' }), false), true, 'audio always shows lyrics');
+  assert.equal(stageShowsLyrics(song(yt('Song (Karaoke Version)', 'karaoke')), 'auto'), false, 'burned in: no overlay on auto');
+  assert.equal(stageShowsLyrics(song(yt('Song (Karaoke Version)', 'karaoke')), 'on'), true, 'the host forces them on when the guess is wrong');
+  assert.equal(stageShowsLyrics(song(yt('Song (Instrumental)', 'instrumental')), 'auto'), true);
+  assert.equal(stageShowsLyrics(song(yt('Song (Instrumental)', 'instrumental')), 'off'), false, 'video only');
+  assert.equal(stageShowsLyrics(song({ kind: 'house', slug: 'x' }), 'off'), true, 'audio always shows lyrics');
 });
 
 test('romanisation reads the way lyric sheets are written', () => {

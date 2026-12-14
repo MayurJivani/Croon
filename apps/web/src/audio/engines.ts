@@ -295,6 +295,7 @@ export class YouTubeEngine implements Engine {
   readonly kind = 'youtube' as const;
   private player: YTPlayer | null = null;
   private last = { t: 0, at: 0, playing: false };
+  private moving = false;
   onPlayingChange: ((playing: boolean) => void) | null = null;
   analyser = null; // a cross-origin player gives no access to its audio, so no visualiser is faked
   onEnded: (() => void) | null = null;
@@ -336,7 +337,9 @@ export class YouTubeEngine implements Engine {
               }
             }
             const wasPlaying = this.last.playing;
-            this.last = { t: this.player!.getCurrentTime(), at: performance.now(), playing: e.data === 1 };
+            // Only a playing video moves; buffering (3) and a seek still loading must not be extrapolated ahead.
+            this.moving = e.data === 1;
+            this.last = { t: this.player!.getCurrentTime(), at: performance.now(), playing: e.data === 1 || (e.data === 3 && wasPlaying) };
             // 1 playing, 2 paused. Buffering (3) keeps the last state so the clock does not stutter.
             if ((e.data === 1 || e.data === 2) && wasPlaying !== (e.data === 1)) this.onPlayingChange?.(e.data === 1);
           },
@@ -355,6 +358,7 @@ export class YouTubeEngine implements Engine {
   play(pos: number) {
     this.player?.seekTo(pos, true);
     this.player?.playVideo();
+    this.moving = false;
     this.last = { t: pos, at: performance.now(), playing: true };
   }
   pause() {
@@ -370,7 +374,7 @@ export class YouTubeEngine implements Engine {
     const now = performance.now();
     const raw = this.player.getCurrentTime();
     if (raw !== this.last.t) this.last = { ...this.last, t: raw, at: now };
-    return this.last.playing ? this.last.t + (now - this.last.at) / 1000 : this.last.t;
+    return this.moving ? this.last.t + (now - this.last.at) / 1000 : this.last.t;
   }
   setVolume(v: number) {
     this.player?.setVolume(Math.round(v * 100));

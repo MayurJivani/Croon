@@ -22,6 +22,9 @@ const saveCalibration = (c: Calibration) => {
   }
 };
 
+/** Loudness a voice must pass: above the room's hum, but capped so a loud party (or the track playing) cannot shut a singer out. */
+export const gate = (floor: number) => Math.min(0.04, Math.max(0.006, floor * 1.6));
+
 export async function listMics() {
   const all = await navigator.mediaDevices.enumerateDevices();
   return all.filter((d) => d.kind === 'audioinput').map((d, i) => ({ id: d.deviceId, label: d.label || `Microphone ${i + 1}` }));
@@ -52,9 +55,14 @@ export class Mic {
       throw new Error(name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in your browser settings to score.' : name === 'NotFoundError' ? 'No microphone found on this device.' : 'The microphone could not start.');
     }
     const ctx = audioContext();
+    // A context made or resumed after the permission prompt can still be suspended, and then the mic reads silence.
+    await ctx.resume().catch(() => {});
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 2048;
-    ctx.createMediaStreamSource(this.stream).connect(this.analyser);
+    // Safari only pulls audio through nodes that reach the speakers; a muted gain gets it there without sound.
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    ctx.createMediaStreamSource(this.stream).connect(this.analyser).connect(mute).connect(ctx.destination);
     // A reading describes sound from the past: the input delay the device reports, plus how far back in the window YIN hears a note.
     const reported = (this.stream.getAudioTracks()[0]?.getSettings() as { latency?: number } | undefined)?.latency;
     this.latency = (Number.isFinite(reported) ? reported! : 0) + (this.analyser.fftSize * PITCH_LAG) / ctx.sampleRate;
@@ -65,9 +73,9 @@ export class Mic {
     if (!this.analyser) return { level: 0, midi: null };
     this.analyser.getFloatTimeDomainData(this.buf);
     const level = rms(this.buf);
-    if (level < Math.max(0.006, this.floor * 2.2)) return { level, midi: null };
+    if (level < gate(this.floor)) return { level, midi: null };
     const p = yin(this.buf, this.analyser.context.sampleRate);
-    return { level, midi: p && p.clarity > 0.82 ? freqToMidi(p.freq) : null };
+    return { level, midi: p && p.clarity > 0.75 ? freqToMidi(p.freq) : null };
   }
 
   /**
@@ -86,17 +94,17 @@ export class Mic {
     return this.floor;
   }
 
-  async checkVoice(ms = 3000, onLevel?: (l: number, midi: number | null) => void): Promise<number> {
-    let voiced = 0, n = 0;
+  /** Waits up to `ms` for about half a second of clear singing; resolves true as soon as it is heard. */
+  async checkVoice(ms = 6000, onLevel?: (l: number, midi: number | null) => void): Promise<boolean> {
+    let voiced = 0;
     const end = performance.now() + ms;
     while (performance.now() < end) {
       const r = this.read();
       onLevel?.(r.level, r.midi);
-      n++;
-      if (r.midi !== null) voiced++;
+      if (r.midi !== null && ++voiced >= 12) return true;
       await new Promise((res) => setTimeout(res, 40));
     }
-    return n ? voiced / n : 0;
+    return false;
   }
 
   remember(deviceId: string | null, echo: boolean) {

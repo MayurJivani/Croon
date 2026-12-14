@@ -7,7 +7,7 @@
 //   speaker or a laggy phone mic does not cost points.
 // - Unvoiced frames count as missed notes, never as wrong ones, so a noisy room is not punished
 //   twice once the calibration floor has gated it.
-import type { Line, Target } from './lyrics.ts';
+import { sungEnd, type Line, type Target } from './lyrics.ts';
 
 /** One measurement: song time (s), detected MIDI pitch (null = no voice). */
 export type Frame = [t: number, midi: number | null];
@@ -22,6 +22,9 @@ export type Score = {
   consistency: number;
   /** The latency the scorer absorbed, ms. Shown so people can see the correction happened. */
   offsetMs: number;
+  /** Lines rated Perfect (pitch, sung through, on time), out of `lines`. */
+  perfect: number;
+  lines: number;
   grade: Grade;
 };
 
@@ -83,8 +86,40 @@ function refineShift(frames: Frame[], ts: Target[], shift: number) {
   return Math.max(-0.4, Math.min(0.4, -late));
 }
 
-/** Full scoring against pitch targets. */
-export function scoreFull(frames: Frame[], ts: Target[]): Score {
+/**
+ * In tune without a melody: how close held notes sit to a semitone, after the singer's own overall
+ * tuning is taken out (a circular mean), so a whole song a little sharp is not punished. 0..1.
+ */
+export function intonation(frames: Frame[]): number {
+  const ms = frames.map((f) => f[1]).filter((m): m is number => m !== null);
+  if (ms.length < 3) return 0;
+  const frac = ms.map((m) => m - Math.round(m));
+  const ang = Math.atan2(mean(frac.map((x) => Math.sin(2 * Math.PI * x))), mean(frac.map((x) => Math.cos(2 * Math.PI * x))));
+  const tune = ang / (2 * Math.PI);
+  return mean(frac.map((x) => clamp01(1 - Math.max(0, Math.abs(((x - tune + 1.5) % 1) - 0.5) - 0.12) / 0.3)));
+}
+
+/** A line rated 0..1 on pitch (against notes when known, in tune otherwise), how much of it was sung, and when it started. */
+export function rateLine(frames: Frame[], l: Line, wordTimed: boolean, ts: Target[] = [], shift = 0): number {
+  const end = sungEnd(l, wordTimed);
+  const fs = between(frames, l.t, end, shift);
+  if (!fs.length) return 0;
+  const voiced = fs.filter((f) => f[1] !== null);
+  const cover = clamp01(voiced.length / fs.length / 0.7);
+  const near = between(frames, l.t - 0.4, l.t + 0.8, shift);
+  const i = near.findIndex((f, k) => f[1] !== null && (k === 0 || near[k - 1][1] === null));
+  // Voiced from the start of the window: sung straight through from the line before, no onset to judge.
+  const timing = i < 0 ? 0 : i === 0 && near[0][0] + shift < l.t - 0.3 ? 0.8 : clamp01(1 - Math.max(0, Math.abs(near[i][0] + shift - l.t) - 0.15) / 0.5);
+  const notes = ts.filter((n) => n.t >= l.t - 0.01 && n.t < end);
+  const pitch = notes.length ? mean(pitchAt(frames, notes, shift)) : intonation(voiced);
+  return 0.4 * pitch + 0.3 * cover + 0.3 * timing;
+}
+
+export const PERFECT = 0.8;
+export const lineVerdict = (r: number) => (r >= PERFECT ? 'Perfect' : r >= 0.6 ? 'Great' : r >= 0.35 ? 'Good' : 'Miss');
+
+/** Full scoring against pitch targets. `lines` (optional) adds the perfect-line count. */
+export function scoreFull(frames: Frame[], ts: Target[], lines: Line[] = [], wordTimed = true): Score {
   frames = [...frames].sort((a, b) => a[0] - b[0]);
   let shift = 0, bestAcc = -1;
   for (const s of OFFSETS) {
@@ -120,15 +155,17 @@ export function scoreFull(frames: Frame[], ts: Target[]): Score {
   const completion = ts.length ? done / ts.length : 0;
   const consistency = per.length > 4 ? clamp01(1 - sd(per) * 1.6) : mean(per);
   const t = mean(timing), s = mean(stab);
-  const total = Math.round(100 * (0.45 * pitch + 0.2 * t + 0.1 * s + 0.2 * completion + 0.05 * consistency));
-  return finish('full', total, pitch, t, s, completion, consistency, shift);
+  const perfect = lines.filter((l) => rateLine(frames, l, wordTimed, ts, shift) >= PERFECT).length;
+  const perfectShare = lines.length ? perfect / lines.length : per.length ? per.filter((x) => x >= 0.85).length / ts.length : 0;
+  const total = Math.round(100 * (0.4 * pitch + 0.2 * t + 0.1 * s + 0.15 * completion + 0.15 * perfectShare));
+  return finish('full', total, pitch, t, s, completion, consistency, shift, perfect, lines.length);
 }
 
 /**
  * Lite scoring for songs without melody data (line-timed lyrics only): did you sing when the lyric
- * said to, how steadily, and how much of it. No pitch accuracy, and the UI says so.
+ * said to, in tune, how steadily, and how much of it. Pitch here is in tune, not the right note, and the UI says so.
  */
-export function scoreLite(frames: Frame[], lines: Line[]): Score {
+export function scoreLite(frames: Frame[], lines: Line[], wordTimed = false): Score {
   frames = [...frames].sort((a, b) => a[0] - b[0]);
   const coverage = (s: number) =>
     mean(lines.map((l) => {
@@ -165,11 +202,13 @@ export function scoreLite(frames: Frame[], lines: Line[]): Score {
   }
   const completion = lines.length ? done / lines.length : 0;
   const t = mean(timing), s = mean(stab);
-  const total = Math.round(100 * (0.4 * completion + 0.35 * t + 0.25 * s));
-  return finish('lite', total, null, t, s, completion, s, shift);
+  const pitch = intonation(lines.flatMap((l) => between(frames, l.t, l.end, shift)));
+  const perfect = lines.filter((l) => rateLine(frames, l, wordTimed, [], shift) >= PERFECT).length;
+  const total = Math.round(100 * (0.25 * completion + 0.25 * t + 0.2 * pitch + 0.1 * s + 0.2 * (lines.length ? perfect / lines.length : 0)));
+  return finish('lite', total, pitch, t, s, completion, s, shift, perfect, lines.length);
 }
 
-function finish(kind: Score['kind'], total: number, pitch: number | null, timing: number, stability: number, completion: number, consistency: number, shift: number): Score {
+function finish(kind: Score['kind'], total: number, pitch: number | null, timing: number, stability: number, completion: number, consistency: number, shift: number, perfect: number, lines: number): Score {
   const pct = (x: number) => Math.round(x * 100);
   return {
     kind,
@@ -180,6 +219,8 @@ function finish(kind: Score['kind'], total: number, pitch: number | null, timing
     completion: pct(completion),
     consistency: pct(consistency),
     offsetMs: Math.round(shift * -1000),
+    perfect,
+    lines,
     grade: gradeOf(total),
   };
 }
