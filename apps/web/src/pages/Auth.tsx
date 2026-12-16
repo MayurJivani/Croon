@@ -77,6 +77,7 @@ export default function Auth({ mode }: { mode: 'signin' | 'signup' | 'recover' }
       <p className="field-hint">
         {mode === 'signin' && <>New here? <Link to="/signup" state={{ from }}>Make an account</Link> · <Link to="/recover">Forgot your password?</Link></>}
         {mode === 'signup' && <>Already have one? <Link to="/signin" state={{ from }}>Sign in</Link></>}
+        {mode !== 'recover' && <> · <a href="/auth/club/start">Sign in with Futile Club</a></>}
         {mode === 'recover' && <><Link to="/signin">Back to sign in</Link></>}
       </p>
     </form>

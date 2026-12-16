@@ -1,5 +1,6 @@
 // Accounts. Usernames are public handles; there is no email, so the way back into an account is
 // the recovery code shown once at sign-up (Noggin's design: no SMTP to run for a party app).
+import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { sql } from '../db/client.ts';
 import { hashPassword, verifyPassword, newRecoveryCode, tidyRecoveryCode, passwordProblems, DUMMY_HASH } from '../auth/password.ts';
@@ -14,6 +15,7 @@ export type PublicUser = { id: string; username: string; displayName: string; av
 type Row = { id: string; username: string; display_name: string; avatar: PublicUser['avatar']; password_hash: string; recovery_hash: string };
 const pub = (r: Row): PublicUser => ({ id: r.id, username: r.username, displayName: r.display_name, avatar: r.avatar });
 const RESERVED = new Set(['admin', 'croon', 'host', 'stage', 'moderator', 'system', 'support']);
+const randomAvatar = () => ({ glyph: AVATAR_GLYPHS[Math.floor(Math.random() * AVATAR_GLYPHS.length)], color: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)] });
 
 export async function register(o: { username: string; displayName?: string; password: string; avatar?: PublicUser['avatar'] }) {
   if (RESERVED.has(o.username.toLowerCase())) throw new HttpError(409, 'That username is taken.');
@@ -21,7 +23,7 @@ export async function register(o: { username: string; displayName?: string; pass
   if (problems.length) throw new HttpError(400, problems.join('. ') + '.');
   const code = newRecoveryCode();
   const [pw, rc] = await Promise.all([hashPassword(o.password), hashPassword(tidyRecoveryCode(code))]);
-  const avatar = o.avatar ?? { glyph: AVATAR_GLYPHS[Math.floor(Math.random() * AVATAR_GLYPHS.length)], color: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)] };
+  const avatar = o.avatar ?? randomAvatar();
   try {
     const [row] = await sql<Row[]>`insert into users (username, display_name, avatar, password_hash, recovery_hash)
       values (${o.username}, ${o.displayName?.trim() || o.username}, ${sql.json(avatar)}, ${pw}, ${rc}) returning *`;
@@ -30,6 +32,34 @@ export async function register(o: { username: string; displayName?: string; pass
     if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'That username is taken.');
     throw err;
   }
+}
+
+/**
+ * Futile Club sign-in: the account already linked to this Club id, else the signed-in account
+ * (linked now), else a new account named after the Club name. Returns the user id.
+ */
+export async function clubUser(p: { sub: string; name: string | null }, signedIn: string | null): Promise<string> {
+  const [hit] = await sql<{ id: string }[]>`select id from users where club_sub = ${p.sub}`;
+  if (hit) return hit.id;
+  if (signedIn) {
+    const [linked] = await sql`update users set club_sub = ${p.sub} where id = ${signedIn} and club_sub is null returning id`;
+    if (!linked) throw new Error('signed-in account is already linked to another Club account');
+    return signedIn;
+  }
+  const clean = (p.name ?? '').normalize('NFKD').replace(/\W/g, '').slice(0, 15);
+  const stem = clean.length >= 3 && !RESERVED.has(clean.toLowerCase()) ? clean : 'singer';
+  for (let i = 0; i < 8; i++) {
+    const username = i ? `${stem}_${randomInt(1000, 10000)}` : stem;
+    try {
+      // DUMMY_HASH matches no password or code: this account signs in through Club only.
+      const [row] = await sql<{ id: string }[]>`insert into users (username, display_name, avatar, password_hash, recovery_hash, club_sub)
+        values (${username}, ${(p.name?.trim() || username).slice(0, 32)}, ${sql.json(randomAvatar())}, ${DUMMY_HASH}, ${DUMMY_HASH}, ${p.sub}) returning id`;
+      return row.id;
+    } catch (err) {
+      if ((err as { code?: string }).code !== '23505') throw err;
+    }
+  }
+  throw new Error('no free username for the Club name');
 }
 
 export async function login(username: string, password: string) {

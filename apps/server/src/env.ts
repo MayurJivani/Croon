@@ -17,6 +17,10 @@ const schema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   // Pre-fetch synced lyrics for playable songs at startup so lyric search has text to search.
   WARM_LYRICS: z.enum(['0', '1']).default('1').transform((v) => v === '1'),
+  // This app's own origin; "Sign in with Futile Club" sends players back to <PUBLIC_URL>/auth/club/callback.
+  PUBLIC_URL: z.url().default('https://croon.futile.studio'),
+  // Optional. Futile Club, the sign-in provider (http://localhost:4501 for local testing).
+  CLUB_URL: z.url().default('https://club.futile.studio'),
   // Usernames (comma-separated, any case) allowed to seed whole albums and bulk track lists.
   SEEDERS: z.string().default('IcarusFalls').transform((v) => v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)),
 });

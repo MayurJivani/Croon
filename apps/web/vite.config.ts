@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:4398',
       '/health': 'http://localhost:4398',
+      '/auth/club': 'http://localhost:4398',
       '/socket.io': { target: 'http://localhost:4398', ws: true },
     },
     fs: { allow: ['../..'] },

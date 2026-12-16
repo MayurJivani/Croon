@@ -12,8 +12,9 @@ import { authRouter } from './routes/auth.ts';
 import { songsRouter } from './routes/songs.ts';
 import { meRouter } from './routes/me.ts';
 import { roomsRouter } from './routes/rooms.ts';
+import { clubRouter, type ClubSso } from './routes/club.ts';
 
-export function createApp() {
+export function createApp(o: { club?: ClubSso } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', env.TRUST_PROXY);
@@ -59,6 +60,8 @@ export function createApp() {
   app.use('/api', meRouter);
   app.use('/api', roomsRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
+  // Plain GET redirects, no CSRF: the state cookie and the signed token guard the callback.
+  app.use('/auth/club', sessionMiddleware, clubRouter(o.club));
 
   const web = fileURLToPath(new URL('../../web/dist/', import.meta.url));
   if (existsSync(web)) {
