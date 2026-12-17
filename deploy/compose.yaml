@@ -12,6 +12,7 @@ services:
         required: true
     environment:
       NODE_ENV: "production"
+      PUBLIC_URL: "https://croon.futile.studio"
       PORT: "4398"
       HOST: "127.0.0.1"
       # cloudflared and Caddy sit in front.
