@@ -9,5 +9,5 @@
     "react/immutability": "off",
     "react/preserve-manual-memoization": "off"
   },
-  "ignorePatterns": ["**/dist/**", "node_modules"]
+  "ignorePatterns": ["**/dist/**", "node_modules", "apps/web/src/vendor/**"]
 }

@@ -19,6 +19,7 @@ import { PitchLane, type Trail } from '../components/PitchLane.tsx';
 import { Spotlight } from '../components/Spotlight.tsx';
 import { ScoreReveal } from '../components/ScoreReveal.tsx';
 import { RoomAudio } from '../components/RoomAudio.tsx';
+import { KnockAnnounce } from '../components/Knock.tsx';
 import { Avatar, Key, Loading, SourceTag, genreInk } from '../components/ui.tsx';
 import { rememberRoom } from './Rooms.tsx';
 
@@ -110,6 +111,7 @@ export default function Stage() {
           </>
         ) : <span className="title">{view.name}</span>}
         <div className="stage-join">
+          <KnockAnnounce code={code} />
           <div>Join on your phone<b>{code}</b></div>
           <div className="qr"><QRCodeSVG value={joinUrl} size={Math.round(Math.min(window.innerWidth, 1920) * 0.055)} bgColor="#f2e8dc" fgColor="#1c1716" /></div>
         </div>

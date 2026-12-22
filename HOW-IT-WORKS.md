@@ -96,8 +96,8 @@ Session cookies backed by a table of SHA-256 token digests, rotated on sign-in; 
 on every write; Zod on every route and every socket event; scrypt (~100 ms) for passwords and the
 recovery code that replaces email reset (Noggin's design); rate limits on auth, search, writes and
 room creation, plus a token bucket per socket; same-site origin check on sockets; Helmet CSP with
-each loosened directive commented (YouTube player, Deezer artwork); `Permissions-Policy` allows the
-microphone on this origin only. Only a validated video id ever reaches an outbound URL.
+each loosened directive commented (YouTube player, Deezer artwork, the blob: join-by-sound worklet);
+`Permissions-Policy` allows the microphone and camera on this origin only. Only a validated video id ever reaches an outbound URL.
 
 ## Testing
 

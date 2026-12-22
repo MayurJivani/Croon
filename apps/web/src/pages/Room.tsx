@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Play, Pause, SkipForward, Square, Rewind, FastForward, ThumbsUp, Trash2, ChevronUp, ChevronDown, Heart, Mic, MicOff, Tv, Share2, Shuffle, Dices, Upload, Crown, UserX, Search, QrCode, Type, Volume2, VolumeX, X, Plus, Timer, Film } from 'lucide-react';
 import { audioContext } from '../audio/engines.ts';
+import { KnockAnnounce } from '../components/Knock.tsx';
 import { AVATAR_COLORS, AVATAR_GLYPHS } from '../../../../packages/core/src/labels.ts';
 import type { Avatar as AvatarT, Participant, RoomView, SongMeta } from '../../../../packages/core/src/protocol.ts';
 import { MODES, withParts, type ModeId } from '../../../../packages/core/src/modes.ts';
@@ -592,6 +593,7 @@ export default function Room() {
       {status !== 'live' && <p className="toast">Reconnecting… you keep your place in the queue.</p>}
       <Toast msg={toast?.t ?? null} tone={toast?.tone} />
       {showQr && <div style={{ background: 'var(--card)', padding: 16, borderRadius: 12, alignSelf: 'center', lineHeight: 0 }}><QRCodeSVG value={joinUrl} size={200} bgColor="#f2e8dc" fgColor="#1c1716" /></div>}
+      {showQr && host && <KnockAnnounce code={code} />}
       {host && !stageOn && view.phase === 'lobby' && <p className="notice"><b>No stage screen yet.</b> Open <Link to={`/stage/${code}`}>/stage/{code}</Link> on the TV or a laptop. Until then this device plays the music.</p>}
 
       <section className="now-card" aria-label="Now playing">

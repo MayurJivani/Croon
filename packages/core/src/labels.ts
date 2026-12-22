@@ -32,3 +32,17 @@ export const DEFAULT_SETTINGS: RoomSettings = { scoring: true, maxPerPerson: 3, 
 /** Avatar glyphs are names of drawn icons (the web maps them to its icon set), never emoji. */
 export const AVATAR_GLYPHS = ['mic', 'music', 'star', 'heart', 'moon', 'sun', 'zap', 'flame', 'crown', 'guitar', 'drum', 'headphones'] as const;
 export const AVATAR_COLORS = ['#ff4f2e', '#ffc23d', '#2ec4b6', '#b388eb', '#ff8fab', '#7bd389', '#4cc9f0', '#f2e8dc'];
+
+export const ROOM_CODE = /^[A-Z]{4}$/;
+/** A room code from scanned or heard text: a bare code or this origin's /r/{code} link, else null. */
+export function roomCodeFrom(raw: string, origin: string): string | null {
+  const text = raw.trim().toUpperCase();
+  if (ROOM_CODE.test(text)) return text;
+  try {
+    const u = new URL(raw.trim());
+    const m = /^\/r\/([A-Za-z]{4})\/?$/.exec(u.pathname);
+    return u.origin === origin && m ? m[1].toUpperCase() : null;
+  } catch {
+    return null;
+  }
+}

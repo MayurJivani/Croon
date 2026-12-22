@@ -24,7 +24,9 @@ export function createApp(o: { club?: ClubSso } = {}) {
         directives: {
           defaultSrc: ["'self'"],
           // The YouTube IFrame Player API loads its script from youtube.com and serves the player from youtube-nocookie.
-          scriptSrc: ["'self'", 'https://www.youtube.com', 'https://s.ytimg.com'],
+          // blob: is the join-by-sound AudioWorklet, which knock-audio loads from a Blob URL.
+          scriptSrc: ["'self'", 'blob:', 'https://www.youtube.com', 'https://s.ytimg.com'],
+          workerSrc: ["'self'", 'blob:'],
           frameSrc: ['https://www.youtube-nocookie.com', 'https://www.youtube.com'],
           // Album art from Deezer's CDN (catalogue metadata) and video thumbnails from YouTube.
           imgSrc: ["'self'", 'data:', 'blob:', 'https://*.dzcdn.net', 'https://i.ytimg.com'],
@@ -44,9 +46,9 @@ export function createApp(o: { club?: ClubSso } = {}) {
       crossOriginEmbedderPolicy: false,
     }),
   );
-  // Scoring needs the microphone on this origin and nowhere else.
+  // Scoring and join-by-sound need the microphone, Scan QR the camera, on this origin and nowhere else.
   app.use((_req, res, next) => {
-    res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'microphone=(self), camera=(self), geolocation=()');
     next();
   });
   app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => !req.url?.startsWith('/api') } }));

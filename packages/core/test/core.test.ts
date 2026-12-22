@@ -8,6 +8,7 @@ import { yin, freqToMidi, rms, PITCH_LAG } from '../src/pitch.ts';
 import { scoreFull, scoreLite, pcDistance, rateLine, lineVerdict, intonation, type Frame } from '../src/scoring.ts';
 import { MODES, withParts } from '../src/modes.ts';
 import { romanize, needsRoman } from '../src/romanize.ts';
+import { roomCodeFrom } from '../src/labels.ts';
 
 test('line-timed lyrics fill left to right at an estimated pace and end before a long gap', () => {
   const l = parseLrc('[00:10.00]aaaa bbbb\n[00:40.00]next', 50);
@@ -275,4 +276,15 @@ test('sync points: one is an offset, two stretch, bad taps cannot tangle the map
   assert.equal(m.lines[0].t, 24);
   assert.equal(m.lines[1].t, 134);
   assert.equal(m.lines[0].end, 134);
+});
+
+test('a scanned or heard room code only routes on a bare code or this origin', () => {
+  const o = 'https://croon.futile.studio';
+  assert.equal(roomCodeFrom(' kqzm ', o), 'KQZM');
+  assert.equal(roomCodeFrom('https://croon.futile.studio/r/kqzm', o), 'KQZM');
+  assert.equal(roomCodeFrom('https://evil.example/r/KQZM', o), null);
+  assert.equal(roomCodeFrom('https://croon.futile.studio/r/KQZM/../x', o), null);
+  assert.equal(roomCodeFrom('https://croon.futile.studio/r/KQZ1', o), null);
+  assert.equal(roomCodeFrom('WIFI:S:home;;', o), null);
+  assert.equal(roomCodeFrom('KQZMX', o), null);
 });
