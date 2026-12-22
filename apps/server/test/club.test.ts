@@ -54,8 +54,8 @@ function agent() {
     return { status: r.status, location: r.headers.get('location'), body: j, jar };
   };
   /** start, then come back from Club with a token for this player. */
-  const viaClub = async (sub: string, name: string, tamper = false) => {
-    const s = await call('GET', '/auth/club/start');
+  const viaClub = async (sub: string, name: string, tamper = false, back = '') => {
+    const s = await call('GET', `/auth/club/start${back && `?return=${encodeURIComponent(back)}`}`);
     const state = new URL(s.location!).searchParams.get('state')!;
     assert.equal(jar.get('club_sso_state'), state);
     return call('GET', `/auth/club/callback?state=${tamper ? 'x'.repeat(32) : state}&token=${token(state, sub, name)}`);
@@ -88,8 +88,10 @@ test('club: links the signed-in account, then signs it in by club_sub; a new pla
   assert.equal((await a.call('POST', '/api/auth/register', { username: 'clubtest_linker', password: 'velvet-lounge-42' })).status, 201);
   assert.equal((await a.viaClub(sub, 'Someone Else')).location, '/');
   assert.equal((await a.me()).username, 'clubtest_linker', 'still the same account');
+  assert.equal((await a.me()).club, true);
   const b = agent();
-  assert.equal((await b.viaClub(sub, 'Someone Else')).location, '/');
+  assert.equal((await b.viaClub(sub, 'Someone Else', false, '/r/ABCD?x=1')).location, '/r/ABCD?x=1', 'back where they started');
+  assert.equal((await b.viaClub(sub, 'Someone Else', false, '//evil.example')).location, '/', 'never off-site');
   assert.equal((await b.me()).username, 'clubtest_linker', 'found by club_sub on a fresh browser');
   const c = agent();
   await c.viaClub(randomUUID(), 'clubtest_Zoë');

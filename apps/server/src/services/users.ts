@@ -12,7 +12,7 @@ export const usernameSchema = z.string().trim().min(3, 'Usernames are 3 to 20 ch
 export const avatarSchema = z.object({ glyph: z.enum(AVATAR_GLYPHS), color: z.enum(AVATAR_COLORS as [string, ...string[]]) });
 
 export type PublicUser = { id: string; username: string; displayName: string; avatar: { glyph: string; color: string } };
-type Row = { id: string; username: string; display_name: string; avatar: PublicUser['avatar']; password_hash: string; recovery_hash: string };
+type Row = { id: string; username: string; display_name: string; avatar: PublicUser['avatar']; password_hash: string; recovery_hash: string; club_sub: string | null };
 const pub = (r: Row): PublicUser => ({ id: r.id, username: r.username, displayName: r.display_name, avatar: r.avatar });
 const RESERVED = new Set(['admin', 'croon', 'host', 'stage', 'moderator', 'system', 'support']);
 const randomAvatar = () => ({ glyph: AVATAR_GLYPHS[Math.floor(Math.random() * AVATAR_GLYPHS.length)], color: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)] });
@@ -91,10 +91,10 @@ export async function changePassword(userId: string, current: string, next: stri
   await sql`update users set password_hash = ${await hashPassword(next)} where id = ${userId}`;
 }
 
-export async function getUser(id: string | null): Promise<PublicUser | null> {
+export async function getUser(id: string | null): Promise<(PublicUser & { club: boolean }) | null> {
   if (!id) return null;
   const [row] = await sql<Row[]>`select * from users where id = ${id}`;
-  return row ? pub(row) : null;
+  return row ? { ...pub(row), club: !!row.club_sub } : null;
 }
 
 /** Whether this signed-in user may seed albums and bulk lists (env SEEDERS). */

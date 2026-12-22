@@ -7,7 +7,7 @@ import { Play, Pause, Users, Mic } from 'lucide-react';
 import { mapLyrics } from '../../../../packages/core/src/lyrics.ts';
 import type { SongMeta } from '../../../../packages/core/src/protocol.ts';
 import { Lyrics } from '../components/Lyrics.tsx';
-import { Key, Reel, Shelf, genreInk, langName, Toast } from '../components/ui.tsx';
+import { ClubTape, Key, Reel, Shelf, genreInk, langName, Toast } from '../components/ui.tsx';
 import { DEFAULT_PREFS, useSongLyrics } from '../lib/lyrics.ts';
 import { useEngine } from '../lib/playback.ts';
 import { api } from '../lib/api.ts';
@@ -169,6 +169,7 @@ export default function Landing() {
             <Key tone="hot" size="lg" onClick={startRoom} icon={<Users size={18} />}>Start a room</Key>
             <Link to="/library" className="key key-ghost key-lg"><Mic size={18} aria-hidden /><span>Sing solo</span></Link>
           </div>
+          <ClubTape />
           <div className="bands" aria-hidden><span /><span /><span /></div>
         </motion.div>
       </section>

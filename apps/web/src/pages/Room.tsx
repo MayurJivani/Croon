@@ -24,7 +24,7 @@ import { Spotlight } from '../components/Spotlight.tsx';
 import { ScoreReveal } from '../components/ScoreReveal.tsx';
 import { Calibrate } from '../components/Calibrate.tsx';
 import { RoomAudio } from '../components/RoomAudio.tsx';
-import { Avatar, AVATAR_ICONS, Key, Loading, Toast, Field, genreInk, SourceTag } from '../components/ui.tsx';
+import { Avatar, AVATAR_ICONS, ClubTape, Key, Loading, Toast, Field, genreInk, SourceTag } from '../components/ui.tsx';
 import { TapeScrub } from '../components/TapeScrub.tsx';
 import { roundOf } from '../../../../packages/core/src/queue.ts';
 import { rememberRoom } from './Rooms.tsx';
@@ -44,6 +44,10 @@ function JoinGate({ code, prefill, auto, onJoin }: { code: string; prefill: stri
   }, []);
   const [name, setName] = useState(prefill || (saved?.name ?? user?.displayName ?? ''));
   const [avatar, setAvatar] = useState<AvatarT>(saved?.avatar ?? user?.avatar ?? { glyph: pickRandom(AVATAR_GLYPHS), color: pickRandom(AVATAR_COLORS) });
+  // The session loads after first paint (e.g. back from Futile Club), so fill an empty name then.
+  useEffect(() => {
+    if (user) setName((n) => n || user.displayName);
+  }, [user]);
   const [info, setInfo] = useState<{ name: string; people: number; kind: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -89,6 +93,7 @@ function JoinGate({ code, prefill, auto, onJoin }: { code: string; prefill: stri
         </div>
       </div>
       <Key tone="hot" size="lg" type="submit" disabled={!name.trim()}>Join the room</Key>
+      <ClubTape verb="Join" />
       {!user && <p className="field-hint">Joining needs no account. <Link to="/signin">Sign in</Link> first if you want tonight's scores saved to your profile.</p>}
     </form>
   );

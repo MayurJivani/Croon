@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api } from './api.ts';
 
-export type User = { id: string; username: string; displayName: string; avatar: { glyph: string; color: string } };
+export type User = { id: string; username: string; displayName: string; avatar: { glyph: string; color: string }; club?: boolean };
 type Ctx = { user: User | null; seeder: boolean; ready: boolean; setUser(u: User | null): void; refresh(): Promise<void>; logout(): Promise<void> };
 const SessionCtx = createContext<Ctx>(null as never);
 

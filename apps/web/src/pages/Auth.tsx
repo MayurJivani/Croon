@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Key, Field, Toast } from '../components/ui.tsx';
+import { ClubTape, Key, Field, Toast } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { useSession, type User } from '../lib/session.tsx';
 
@@ -74,10 +74,10 @@ export default function Auth({ mode }: { mode: 'signin' | 'signup' | 'recover' }
       </Field>
       <Toast msg={err} tone="error" />
       <Key tone="hot" type="submit" disabled={busy}>{busy ? 'One moment…' : title}</Key>
+      {mode !== 'recover' && <ClubTape back={from} />}
       <p className="field-hint">
         {mode === 'signin' && <>New here? <Link to="/signup" state={{ from }}>Make an account</Link> · <Link to="/recover">Forgot your password?</Link></>}
         {mode === 'signup' && <>Already have one? <Link to="/signin" state={{ from }}>Sign in</Link></>}
-        {mode !== 'recover' && <> · <a href="/auth/club/start">Sign in with Futile Club</a></>}
         {mode === 'recover' && <><Link to="/signin">Back to sign in</Link></>}
       </p>
     </form>
