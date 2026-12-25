@@ -34,11 +34,16 @@ const roomAndPid = (codeRaw: string, token: unknown) => {
   return { room, pid };
 };
 
+/** Guest files live in memory, so all rooms together get a ceiling, not only each room. */
+export const FILES_CAP = 600 * 1024 * 1024;
+const fileBytes = () => [...rooms.values()].reduce((s, r) => s + [...r.files.values()].reduce((t, f) => t + f.buf.length, 0), 0);
+
 const AUDIO = /^audio\/(mpeg|mp4|aac|ogg|wav|x-wav|webm|flac|x-m4a)$/;
 // A guest's own song, kept in the room's memory for the night so the stage can play it.
 // The seat is checked before the body is read, so nobody outside the room can make the server buffer 40 MB.
 roomsRouter.post('/rooms/:code/files', writeLimiter, (req, res, next) => {
   res.locals.seat = roomAndPid(String(req.params.code), req.headers['x-room-token']);
+  if (fileBytes() + Number(req.headers['content-length'] ?? 0) > FILES_CAP) throw new HttpError(507, 'The server is full of songs tonight. Try a link instead.');
   next();
 }, raw({ type: () => true, limit: '40mb' }), (req, res) => {
   const { room, pid } = res.locals.seat as ReturnType<typeof roomAndPid>;

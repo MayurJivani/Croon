@@ -18,7 +18,7 @@ process.env.YOUTUBE_API_KEY ||= 'test-only'; // video search is answered by a st
 
 const { io: client } = await import('socket.io-client');
 const { createApp } = await import('../src/app.ts');
-const { attachRealtime, createRoom } = await import('../src/realtime.ts');
+const { attachRealtime, createRoom, closeRoom } = await import('../src/realtime.ts');
 const { loadCatalogState } = await import('../src/services/catalog.ts');
 const { sql } = await import('../src/db/client.ts');
 const { compile, houseSong } = await import('../../../packages/core/src/houseband.ts');
@@ -543,6 +543,39 @@ test('a guest file upload is refused before its body is read', async () => {
     setTimeout(() => reject(new Error('the server waited for the body')), 2000);
   });
   assert.equal(status, 403);
+});
+
+test('guest files: all rooms together stay under one memory ceiling', async () => {
+  const { FILES_CAP } = await import('../src/routes/rooms.ts');
+  const { room } = createRoom({ name: 'Full night', kind: 'party' }, clock);
+  const seat = await connect().emit('join', { code: room.code, name: 'Uploader', avatar });
+  const a = agent();
+  const csrf = (await a.init()).body.csrfToken;
+  const upload = () => fetch(`${base}/api/rooms/${room.code}/files`, { method: 'POST', headers: { 'content-type': 'audio/mpeg', 'x-room-token': String(seat.token), cookie: a.cookie(), 'x-csrf-token': csrf }, body: Buffer.alloc(2000) });
+  assert.equal((await upload()).status, 201);
+  const other = createRoom({ name: 'Hoarder', kind: 'party' }, clock).room;
+  other.files.set('big', { buf: { length: FILES_CAP } as Buffer, type: 'audio/mpeg', name: 'big', by: 'x', at: 0 });
+  assert.equal((await upload()).status, 507);
+  closeRoom(other.code);
+  assert.equal((await upload()).status, 201);
+  closeRoom(room.code);
+});
+
+test('sign-in limiter counts failures only', async () => {
+  const express = (await import('express')).default;
+  const { limiter } = await import('../src/middleware/http.ts');
+  const app = express();
+  app.post('/try/:ok', limiter(60_000, 2, 'Too many wrong passwords.', { limit: 2, skipSuccessfulRequests: true }), (req, res) => void res.status(req.params.ok === '1' ? 200 : 401).end());
+  const srv = app.listen(0, '127.0.0.1');
+  await new Promise((r) => srv.once('listening', r));
+  const url = (ok: number) => `http://127.0.0.1:${(srv.address() as AddressInfo).port}/try/${ok}`;
+  const hit = async (ok: number) => (await fetch(url(ok), { method: 'POST' })).status;
+  for (let i = 0; i < 5; i++) assert.equal(await hit(1), 200, 'a party signing in together is never blocked');
+  assert.equal(await hit(0), 401);
+  assert.equal(await hit(0), 401, 'at the limit');
+  assert.equal(await hit(0), 429, 'over the limit');
+  assert.equal(await hit(1), 429, 'the guesser waits out the window');
+  srv.close();
 });
 
 test('room code guessing: wrong codes are throttled per address, right ones cost nothing', async () => {

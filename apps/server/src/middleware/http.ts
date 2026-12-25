@@ -1,7 +1,7 @@
 // Request plumbing shared by every route: CSRF, validation, auth gate, rate limits, errors.
 import type { NextFunction, Request, Response } from 'express';
 import { doubleCsrf } from 'csrf-csrf';
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator, type Options } from 'express-rate-limit';
 import type { ZodType } from 'zod';
 import { env } from '../env.ts';
 import { logger } from '../logger.ts';
@@ -49,10 +49,12 @@ export function clientIp(req: Request): string {
   return ipKeyGenerator(env.TRUST_PROXY > 0 && typeof cf === 'string' && cf ? cf : (req.ip ?? ''));
 }
 
-const limiter = (windowMs: number, limit: number, error: string) =>
-  rateLimit({ windowMs, limit: env.NODE_ENV === 'test' ? 100_000 : limit, standardHeaders: true, legacyHeaders: false, keyGenerator: clientIp, message: { error } });
+export const limiter = (windowMs: number, limit: number, error: string, o: Partial<Options> = {}) =>
+  rateLimit({ windowMs, limit: env.NODE_ENV === 'test' ? 100_000 : limit, standardHeaders: true, legacyHeaders: false, keyGenerator: clientIp, message: { error }, ...o });
 
 export const authLimiter = limiter(15 * 60_000, 10, 'Too many attempts. Try again in a few minutes.');
+// Sign-ins count only failures: a party on one NAT signing in together is not a guess.
+export const loginLimiter = limiter(15 * 60_000, 10, 'Too many wrong passwords. Try again in a few minutes.', { skipSuccessfulRequests: true });
 export const searchLimiter = limiter(60_000, 90, 'Too many searches. Slow down a little.');
 export const writeLimiter = limiter(60_000, 40, 'Too many changes at once. Slow down a little.');
 export const roomLimiter = limiter(10 * 60_000, 12, 'Too many rooms created. Try again soon.');
