@@ -561,9 +561,10 @@ export default function Room() {
   // The server hands a party room on when the host's phone is gone; tell the new host.
   const lastHost = useRef(view?.hostPid);
   useEffect(() => {
-    if (lastHost.current && view?.hostPid === pid && lastHost.current !== pid) setToast({ t: 'The host left, so you run the room now.', tone: 'info' });
+    const gone = view?.participants.find((p) => p.pid === lastHost.current)?.connected === false;
+    if (lastHost.current && view?.hostPid === pid && lastHost.current !== pid && gone) setToast({ t: 'The host left, so you run the room now.', tone: 'info' });
     lastHost.current = view?.hostPid;
-  }, [view?.hostPid, pid]);
+  }, [view?.hostPid, view?.participants, pid]);
 
   if (!me) return <JoinGate code={code} prefill={prefill} auto={auto.current} onJoin={setMe} />;
   if (status === 'kicked') return <div className="join-gate"><h1>You were removed</h1><p className="empty">The host removed you from room {code}.</p><Link to="/" className="key key-md"><span>Back to the lounge</span></Link></div>;

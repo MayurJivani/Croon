@@ -85,6 +85,7 @@ export class Room {
         if (same(m.tokenHash, h)) {
           m.sockets++;
           m.connected = true;
+          if (m.pid === this.hostPid) this.deps.clock.clear(this.hostAway);
           if (!o.stage) {
             m.name = o.name;
             m.avatar = o.avatar;
@@ -121,8 +122,9 @@ export class Room {
     m.sockets = Math.max(0, m.sockets - 1);
     m.connected = m.sockets > 0;
     // A party host whose phone is gone for good would strand the room: pass the mic on after a grace period.
-    if (!m.connected && pid === this.hostPid && this.kind === 'party') this.deps.clock.set(() => this.handOver(pid), HOST_AWAY_MS);
+    if (!m.connected && pid === this.hostPid && this.kind === 'party') this.hostAway = this.deps.clock.set(() => this.handOver(pid), HOST_AWAY_MS);
   }
+  private hostAway: unknown = null;
 
   private handOver(from: string) {
     if (this.hostPid !== from || this.participants.get(from)?.connected) return;

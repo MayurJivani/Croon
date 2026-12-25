@@ -557,12 +557,14 @@ test('a party host who never comes back hands the room to a guest', async () => 
   await advance(30_000);
   const back = connect();
   assert.equal((await back.emit('join', { code: room.code, name: 'Host', avatar, token: hostToken })).pid, h.pid);
-  await advance(70_000);
-  assert.equal(room.hostPid, h.pid);
-  // Gone for good: the guest takes over and can run the night.
+  // The first drop's timer is gone: a second short drop does not cut the grace period.
+  await advance(50_000);
   back.s.disconnect();
   await settle();
-  await advance(91_000);
+  await advance(20_000);
+  assert.equal(room.hostPid, h.pid);
+  // Gone for good: the guest takes over and can run the night.
+  await advance(71_000);
   assert.equal(room.hostPid, gj.pid);
   assert.equal(g.state.view!.hostPid, gj.pid);
   assert.equal((await g.emit('settings', { autoAdvance: true })).ok, true);
@@ -606,11 +608,12 @@ test('room code guessing: wrong codes are throttled per address, right ones cost
   const { guessGuard, codeGuesses, GUESS_ERROR } = await import('../src/realtime.ts');
   let t = 0;
   const g = guessGuard(3, 1000, () => t);
-  g.miss('a'); g.miss('a');
-  assert.equal(g.blocked('a'), false, 'one under the limit');
-  g.miss('a');
+  g.miss('a', 'AAAA'); g.miss('a', 'BBBB');
+  for (let i = 0; i < 30; i++) g.miss('a', 'BBBB');
+  assert.equal(g.blocked('a'), false, 'a crowd retrying one dead code counts once');
+  g.miss('a', 'CCCC');
   assert.equal(g.blocked('a'), true, 'at the limit');
-  g.miss('a');
+  g.miss('a', 'DDDD');
   assert.equal(g.blocked('a'), true, 'over the limit');
   assert.equal(g.blocked('b'), false, 'other addresses are not affected');
   t = 1000;
@@ -624,7 +627,8 @@ test('room code guessing: wrong codes are throttled per address, right ones cost
   const seated = await connect().emit('join', { code: room.code, name: 'Seated', avatar });
   assert.ok(seated.ok);
   for (let i = 0; i < 25 && !codeGuesses.blocked('127.0.0.1') && !codeGuesses.blocked('::ffff:127.0.0.1'); i++) {
-    const miss = room.code === 'ZZZZ' ? 'ZZZX' : 'ZZZZ';
+    const miss = `ZZZ${String.fromCharCode(65 + i)}`;
+    if (miss === room.code) continue;
     assert.equal((await a.call('GET', `/api/rooms/${miss}`)).status, 404);
   }
   const blocked = await a.call('GET', `/api/rooms/${room.code}`);

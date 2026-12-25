@@ -19,21 +19,22 @@ export const rooms = new Map<string, Room>();
 
 /**
  * Room codes are only 20^4, so each address gets a few wrong codes, then waits out the window.
- * Throttled by failure: a right code costs nothing. A blocked address is refused even a right code,
+ * Throttled by distinct failures: a right code costs nothing, and a crowd on one NAT retrying a
+ * closed room's code counts once. A blocked address is refused even a right code,
  * unless it holds a seat or host token for that room, so a party sharing one NAT can still reconnect.
  */
 export function guessGuard(limit = 20, windowMs = 10 * 60_000, now = () => Date.now()) {
-  const misses = new Map<string, { n: number; at: number }>();
+  const misses = new Map<string, { codes: Set<string>; at: number }>();
   const live = (ip: string) => {
     const m = misses.get(ip);
     return m && now() - m.at < windowMs ? m : null;
   };
   return {
-    blocked: (ip: string) => (live(ip)?.n ?? 0) >= limit,
-    miss(ip: string) {
+    blocked: (ip: string) => (live(ip)?.codes.size ?? 0) >= limit,
+    miss(ip: string, code: string) {
       const m = live(ip);
-      if (m) m.n++;
-      else misses.set(ip, { n: 1, at: now() });
+      if (m) m.codes.add(code);
+      else misses.set(ip, { codes: new Set([code]), at: now() });
     },
     sweep() {
       for (const ip of misses.keys()) if (!live(ip)) misses.delete(ip);
@@ -159,7 +160,7 @@ export function attachRealtime(http: HttpServer) {
     // Same rule as the HTTP side: Cloudflare names the visitor, else count TRUST_PROXY hops back.
     const h = socket.handshake.headers;
     const hops = [socket.handshake.address, ...String(h['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean).reverse()];
-    const ip = ipKeyGenerator(env.TRUST_PROXY > 0 && typeof h['cf-connecting-ip'] === 'string' ? h['cf-connecting-ip'] : hops[Math.min(env.TRUST_PROXY, hops.length - 1)]);
+    const ip = ipKeyGenerator(env.TRUST_PROXY > 0 && typeof h['cf-connecting-ip'] === 'string' && h['cf-connecting-ip'] ? h['cf-connecting-ip'] : hops[Math.min(env.TRUST_PROXY, hops.length - 1)]);
     // Handlers are attached synchronously so a client's first event cannot arrive before them;
     // each handler waits for this lookup instead.
     const ready = (async () => {
@@ -198,7 +199,7 @@ export function attachRealtime(http: HttpServer) {
       const room = rooms.get(d.code);
       if (codeGuesses.blocked(ip) && !room?.knows(d.token)) throw new RoomError(GUESS_ERROR);
       if (!room) {
-        codeGuesses.miss(ip);
+        codeGuesses.miss(ip, d.code);
         throw new RoomError('No room with that code. Check the letters with your host.');
       }
       if (ctx.room) leave();

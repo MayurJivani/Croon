@@ -19,7 +19,7 @@ roomsRouter.get('/rooms/:code', validate(z.object({ code }), 'params'), (req, re
   const room = rooms.get(String(req.params.code));
   if (codeGuesses.blocked(ip) && !room?.knows(req.headers['x-room-token'])) throw new HttpError(429, GUESS_ERROR);
   if (!room) {
-    codeGuesses.miss(ip);
+    codeGuesses.miss(ip, String(req.params.code));
     throw new HttpError(404, 'No room with that code. Check the letters with your host.');
   }
   const v = room.view();
