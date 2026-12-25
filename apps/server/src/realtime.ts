@@ -11,9 +11,37 @@ import { lyricsFor } from './services/lyrics.ts';
 import { savePerformance, recordPlay } from './services/stats.ts';
 import { sessionFromToken, COOKIE } from './auth/session.ts';
 import { sql } from './db/client.ts';
+import { ipKeyGenerator } from 'express-rate-limit';
+import { env } from './env.ts';
 import { logger } from './logger.ts';
 
 export const rooms = new Map<string, Room>();
+
+/**
+ * Room codes are only 20^4, so each address gets a few wrong codes, then waits out the window.
+ * Throttled by failure: a right code costs nothing. A blocked address is refused even a right code,
+ * unless it holds a seat or host token for that room, so a party sharing one NAT can still reconnect.
+ */
+export function guessGuard(limit = 20, windowMs = 10 * 60_000, now = () => Date.now()) {
+  const misses = new Map<string, { n: number; at: number }>();
+  const live = (ip: string) => {
+    const m = misses.get(ip);
+    return m && now() - m.at < windowMs ? m : null;
+  };
+  return {
+    blocked: (ip: string) => (live(ip)?.n ?? 0) >= limit,
+    miss(ip: string) {
+      const m = live(ip);
+      if (m) m.n++;
+      else misses.set(ip, { n: 1, at: now() });
+    },
+    sweep() {
+      for (const ip of misses.keys()) if (!live(ip)) misses.delete(ip);
+    },
+  };
+}
+export const codeGuesses = guessGuard();
+export const GUESS_ERROR = 'Too many wrong room codes. Wait a few minutes and try again.';
 
 export async function lyricsForSong(song: { key: string; duration: number; sources: { kind: string }[] }, inline: string | null): Promise<Lyrics | null> {
   if (song.key.startsWith('hb:')) return houseCompiled(song.key.slice(3))?.lyrics ?? null;
@@ -128,6 +156,10 @@ export function attachRealtime(http: HttpServer) {
   io.on('connection', (socket) => {
     const ctx: Ctx = { socket, room: null, pid: null, userId: null, username: null };
     const take = bucket();
+    // Same rule as the HTTP side: Cloudflare names the visitor, else count TRUST_PROXY hops back.
+    const h = socket.handshake.headers;
+    const hops = [socket.handshake.address, ...String(h['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean).reverse()];
+    const ip = ipKeyGenerator(env.TRUST_PROXY > 0 && typeof h['cf-connecting-ip'] === 'string' ? h['cf-connecting-ip'] : hops[Math.min(env.TRUST_PROXY, hops.length - 1)]);
     // Handlers are attached synchronously so a client's first event cannot arrive before them;
     // each handler waits for this lookup instead.
     const ready = (async () => {
@@ -164,7 +196,11 @@ export function attachRealtime(http: HttpServer) {
 
     on('join', (d) => {
       const room = rooms.get(d.code);
-      if (!room) throw new RoomError('No room with that code. Check the letters with your host.');
+      if (codeGuesses.blocked(ip) && !room?.knows(d.token)) throw new RoomError(GUESS_ERROR);
+      if (!room) {
+        codeGuesses.miss(ip);
+        throw new RoomError('No room with that code. Check the letters with your host.');
+      }
       if (ctx.room) leave();
       const { pid, token } = room.join({ name: d.name, avatar: d.avatar, token: d.token, stage: d.stage, userId: ctx.userId, username: ctx.username });
       ctx.room = room;
@@ -226,6 +262,7 @@ export function attachRealtime(http: HttpServer) {
 
   // Close rooms nobody has touched for two hours, or that have sat empty for twenty minutes.
   setInterval(() => {
+    codeGuesses.sweep();
     const now = Date.now();
     for (const [code, room] of rooms) {
       const idle = now - room.lastActive;

@@ -51,7 +51,7 @@ function JoinGate({ code, prefill, auto, onJoin }: { code: string; prefill: stri
   const [info, setInfo] = useState<{ name: string; people: number; kind: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    api<{ name: string; people: number; kind: string }>(`/rooms/${code}`).then(setInfo).catch((e) => setErr(e.message));
+    api<{ name: string; people: number; kind: string }>(`/rooms/${code}`, { headers: { 'x-room-token': roomToken(code, false) ?? '' } }).then(setInfo).catch((e) => setErr(e.message));
   }, [code]);
   const join = () => {
     const me = { name: name.trim().slice(0, 24), avatar };

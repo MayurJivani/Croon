@@ -158,6 +158,11 @@ export class Room {
     return null;
   }
 
+  /** A seat or host token for this room: whoever holds one already knows the code. */
+  knows(token: unknown): boolean {
+    return typeof token === 'string' && !!token && (!!this.pidForToken(token) || same(digest(token), this.hostTokenHash));
+  }
+
   /** Who plays the audio: the stage screen when one is connected, otherwise the host's device. */
   get audioOwner(): string {
     for (const m of this.participants.values()) if (m.role === 'stage' && m.connected) return m.pid;
@@ -508,6 +513,7 @@ export class Room {
 
   skipVote(by: string) {
     const c = this.current;
+    this.member(by);
     if (!c || this.phase !== 'playing') throw new RoomError('Nothing to skip.');
     if (c.singers.includes(by)) throw new RoomError('Singers can stop by asking the host.');
     if (!c.skipVotes.includes(by)) c.skipVotes.push(by);

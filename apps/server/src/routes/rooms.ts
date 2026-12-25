@@ -1,8 +1,8 @@
 // Room creation, room lookups, guest audio files, and organised events.
 import { Router, raw } from 'express';
 import { z } from 'zod';
-import { asyncH, requireAuth, roomLimiter, validate, writeLimiter, HttpError } from '../middleware/http.ts';
-import { rooms, createRoom, closeRoom } from '../realtime.ts';
+import { asyncH, clientIp, requireAuth, roomLimiter, validate, writeLimiter, HttpError } from '../middleware/http.ts';
+import { rooms, createRoom, closeRoom, codeGuesses, GUESS_ERROR } from '../realtime.ts';
 import { sql } from '../db/client.ts';
 import type { RoomSettings } from '../../../../packages/core/src/protocol.ts';
 
@@ -15,8 +15,13 @@ roomsRouter.post('/rooms', roomLimiter, validate(z.object({ name: z.string().tri
 });
 
 roomsRouter.get('/rooms/:code', validate(z.object({ code }), 'params'), (req, res) => {
+  const ip = clientIp(req);
   const room = rooms.get(String(req.params.code));
-  if (!room) throw new HttpError(404, 'No room with that code. Check the letters with your host.');
+  if (codeGuesses.blocked(ip) && !room?.knows(req.headers['x-room-token'])) throw new HttpError(429, GUESS_ERROR);
+  if (!room) {
+    codeGuesses.miss(ip);
+    throw new HttpError(404, 'No room with that code. Check the letters with your host.');
+  }
   const v = room.view();
   res.json({ code: v.code, name: v.name, description: v.description, kind: v.kind, phase: v.phase, people: v.participants.filter((p) => p.role !== 'stage' && p.connected).length });
 });
@@ -31,8 +36,12 @@ const roomAndPid = (codeRaw: string, token: unknown) => {
 
 const AUDIO = /^audio\/(mpeg|mp4|aac|ogg|wav|x-wav|webm|flac|x-m4a)$/;
 // A guest's own song, kept in the room's memory for the night so the stage can play it.
-roomsRouter.post('/rooms/:code/files', writeLimiter, raw({ type: () => true, limit: '40mb' }), (req, res) => {
-  const { room, pid } = roomAndPid(String(req.params.code), req.headers['x-room-token']);
+// The seat is checked before the body is read, so nobody outside the room can make the server buffer 40 MB.
+roomsRouter.post('/rooms/:code/files', writeLimiter, (req, res, next) => {
+  res.locals.seat = roomAndPid(String(req.params.code), req.headers['x-room-token']);
+  next();
+}, raw({ type: () => true, limit: '40mb' }), (req, res) => {
+  const { room, pid } = res.locals.seat as ReturnType<typeof roomAndPid>;
   const type = String(req.headers['content-type'] ?? '');
   if (!AUDIO.test(type)) throw new HttpError(415, 'Send an audio file (MP3, M4A, OGG, WAV or FLAC).');
   if (!Buffer.isBuffer(req.body) || req.body.length < 1000) throw new HttpError(400, 'That file is empty.');

@@ -245,6 +245,14 @@ test('room: four clients, fair queue, shared timeline, server scoring, late join
   await settle();
   assert.equal(c.state.kicked, true);
   assert.ok(!stage.state.view!.participants.some((p) => p.pid === cPid));
+  // A removed guest's open socket cannot keep voting songs off.
+  assert.ok((await host.emit('control', { action: 'next' })).ok);
+  await advance(5300);
+  assert.equal(stage.state.view!.phase, 'playing');
+  assert.equal((await c.emit('skipVote')).error, 'You are not in this room.');
+  await settle();
+  assert.deepEqual(stage.state.view!.current!.skipVotes, []);
+  await host.emit('control', { action: 'end' });
 });
 
 test('room modes: duet parts, battle, group, blind, team, permissions, stage handshake, auto-advance', async () => {
@@ -520,4 +528,56 @@ test('events: organiser creates, reopens as host, public page shows the board', 
   await stranger.call('POST', '/api/auth/register', { username: 'test_eve', password: 'not-the-owner-5' });
   assert.equal((await stranger.call('POST', `/api/events/${ev.body.id}/open`)).status, 403);
   assert.equal((await o.call('POST', `/api/events/${ev.body.id}/end`)).status, 200);
+});
+
+test('a guest file upload is refused before its body is read', async () => {
+  const { room } = createRoom({ name: 'Upload night', kind: 'party' }, clock);
+  const { request } = await import('node:http');
+  const a = agent();
+  const csrf = (await a.init()).body.csrfToken; // anyone can have a session and a CSRF token
+  // Claims 30 MB (under the cap) and sends 1 KB: refusing must not wait for (or buffer) the rest.
+  const status = await new Promise<number>((resolve, reject) => {
+    const req = request(`${base}/api/rooms/${room.code}/files`, { method: 'POST', headers: { 'content-type': 'audio/mpeg', 'content-length': 30_000_000, 'x-room-token': 'not-a-seat', cookie: a.cookie(), 'x-csrf-token': csrf } }, (r) => resolve(r.statusCode!));
+    req.on('error', reject);
+    req.write(Buffer.alloc(1024));
+    setTimeout(() => reject(new Error('the server waited for the body')), 2000);
+  });
+  assert.equal(status, 403);
+});
+
+test('room code guessing: wrong codes are throttled per address, right ones cost nothing', async () => {
+  const { guessGuard, codeGuesses, GUESS_ERROR } = await import('../src/realtime.ts');
+  let t = 0;
+  const g = guessGuard(3, 1000, () => t);
+  g.miss('a'); g.miss('a');
+  assert.equal(g.blocked('a'), false, 'one under the limit');
+  g.miss('a');
+  assert.equal(g.blocked('a'), true, 'at the limit');
+  g.miss('a');
+  assert.equal(g.blocked('a'), true, 'over the limit');
+  assert.equal(g.blocked('b'), false, 'other addresses are not affected');
+  t = 1000;
+  assert.equal(g.blocked('a'), false, 'the window passes');
+  g.sweep();
+
+  // Wired into both doors: the HTTP lookup and the socket join, from this test's one address.
+  const { room, hostToken } = createRoom({ name: 'Guess night', kind: 'party' }, clock);
+  const a = agent();
+  assert.equal((await a.call('GET', `/api/rooms/${room.code}`)).status, 200);
+  const seated = await connect().emit('join', { code: room.code, name: 'Seated', avatar });
+  assert.ok(seated.ok);
+  for (let i = 0; i < 25 && !codeGuesses.blocked('127.0.0.1') && !codeGuesses.blocked('::ffff:127.0.0.1'); i++) {
+    const miss = room.code === 'ZZZZ' ? 'ZZZX' : 'ZZZZ';
+    assert.equal((await a.call('GET', `/api/rooms/${miss}`)).status, 404);
+  }
+  const blocked = await a.call('GET', `/api/rooms/${room.code}`);
+  assert.equal(blocked.status, 429, 'a blocked address is refused even with a right code');
+  assert.equal(blocked.body.error, GUESS_ERROR);
+  assert.equal((await connect().emit('join', { code: room.code, name: 'Guesser', avatar })).error, GUESS_ERROR);
+  // Same NAT, real players: a seat or host token for that room still gets through.
+  assert.equal((await fetch(`${base}/api/rooms/${room.code}`, { headers: { 'x-room-token': String(seated.token) } })).status, 200);
+  assert.equal((await fetch(`${base}/api/rooms/${room.code}`, { headers: { 'x-room-token': 'made-up' } })).status, 429);
+  assert.equal((await connect().emit('join', { code: room.code, name: 'Seated', avatar, token: seated.token })).pid, seated.pid);
+  assert.ok((await connect().emit('join', { code: room.code, name: 'Host', avatar, token: hostToken })).ok);
+  assert.equal((await connect().emit('join', { code: room.code, name: 'Guesser', avatar, token: 'made-up' })).error, GUESS_ERROR);
 });
