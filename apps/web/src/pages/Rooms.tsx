@@ -5,7 +5,7 @@ import { Key, Field, Toast } from '../components/ui.tsx';
 import { QrScanner } from '../components/QrScanner.tsx';
 import { KnockListen } from '../components/Knock.tsx';
 import { api } from '../lib/api.ts';
-import { saveHostToken } from '../lib/room.ts';
+import { saveHostToken } from '../lib/seat.ts';
 import { useSession } from '../lib/session.tsx';
 
 const KEY = 'croon:recent-rooms';

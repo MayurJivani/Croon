@@ -11,7 +11,7 @@ import { ClubTape, Key, Reel, Shelf, genreInk, langName, Toast } from '../compon
 import { DEFAULT_PREFS, useSongLyrics } from '../lib/lyrics.ts';
 import { useEngine } from '../lib/playback.ts';
 import { api } from '../lib/api.ts';
-import { saveHostToken } from '../lib/room.ts';
+import { saveHostToken } from '../lib/seat.ts';
 import { useSession } from '../lib/session.tsx';
 
 // Talk to me in French, Run it's the Kid (karaoke video).

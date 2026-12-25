@@ -3,7 +3,7 @@ import { Link, useParams, useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { Key, Loading, Toast } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
-import { saveHostToken } from '../lib/room.ts';
+import { saveHostToken } from '../lib/seat.ts';
 
 type Ev = { id: string; name: string; description: string; code: string | null; live: boolean; createdAt: string; board: { name: string; best: number; songs: number }[]; isOwner: boolean };
 

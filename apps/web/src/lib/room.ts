@@ -4,24 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { clockOffset, type ClockSample } from '../../../../packages/core/src/timeline.ts';
 import type { Avatar, LiveMsg, RoomView } from '../../../../packages/core/src/protocol.ts';
+import { tokenKey, roomToken as readToken } from './seat.ts';
 
+export { roomToken } from './seat.ts';
 export type Reply = { ok?: boolean; error?: string; [k: string]: unknown };
-const tokenKey = (code: string, stage: boolean) => `croon:${stage ? 'stage' : 'seat'}:${code}`;
-export const saveHostToken = (code: string, token: string) => {
-  try {
-    localStorage.setItem(tokenKey(code, false), token);
-  } catch {
-    /* private mode: the host simply rejoins as a guest */
-  }
-};
-export const roomToken = (code: string, stage: boolean) => readToken(code, stage);
-const readToken = (code: string, stage: boolean) => {
-  try {
-    return localStorage.getItem(tokenKey(code, stage)) ?? undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 export function useRoom(code: string | null, me: { name: string; avatar: Avatar } | null, opts: { stage?: boolean } = {}) {
   const [view, setView] = useState<RoomView | null>(null);

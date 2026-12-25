@@ -2,14 +2,7 @@
 @import '@fontsource-variable/hanken-grotesk/index.css';
 @import '@fontsource/kalam/400.css';
 @import '@fontsource/kalam/700.css';
-@import '@fontsource/noto-sans-devanagari/400.css';
-@import '@fontsource/noto-sans-devanagari/700.css';
-@import '@fontsource/noto-sans-gurmukhi/400.css';
-@import '@fontsource/noto-sans-gurmukhi/700.css';
-@import '@fontsource/noto-sans-jp/700.css';
-@import '@fontsource/noto-sans-kr/700.css';
-@import '@fontsource/noto-sans-jp/400.css';
-@import '@fontsource/noto-sans-kr/400.css';
+/* Noto for Hindi, Punjabi, Japanese and Korean lyrics loads after first paint (scripts.css). */
 
 /* ---- tokens: smoked cassette shell, J-card stock, printed inlay bands ---- */
 :root {

@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, NavLink, Link, Outlet, useLocation } from 'react-router-dom';
 import { Home, Library as LibIcon, Users, Trophy, User } from 'lucide-react';
 import './styles/app.css';
+// ~500 @font-face rules for non-Latin lyrics: off the critical path, the browser still picks them up by unicode-range.
+void import('./styles/scripts.css');
 import { SessionProvider, useSession } from './lib/session.tsx';
 import { Avatar, Loading } from './components/ui.tsx';
 import Landing from './pages/Landing.tsx';

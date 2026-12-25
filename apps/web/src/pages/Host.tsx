@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Tv, Play, Square } from 'lucide-react';
 import { Key, Field, Toast, Loading } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
-import { saveHostToken } from '../lib/room.ts';
+import { saveHostToken } from '../lib/seat.ts';
 import { useSession } from '../lib/session.tsx';
 
 type Ev = { id: string; name: string; description: string; code: string; live: boolean; createdAt: string; endedAt: string | null };
