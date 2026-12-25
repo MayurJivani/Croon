@@ -33,6 +33,7 @@ const ANNOUNCE_MS = 5200;
 const READY_WAIT_MS = 9000;
 const LEAD_MS = 1200;
 const FRAMES_WAIT_MS = 7000;
+const HOST_AWAY_MS = 90_000;
 
 const digest = (t: string) => createHash('sha256').update(t).digest();
 const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
@@ -119,6 +120,18 @@ export class Room {
     if (!m) return;
     m.sockets = Math.max(0, m.sockets - 1);
     m.connected = m.sockets > 0;
+    // A party host whose phone is gone for good would strand the room: pass the mic on after a grace period.
+    if (!m.connected && pid === this.hostPid && this.kind === 'party') this.deps.clock.set(() => this.handOver(pid), HOST_AWAY_MS);
+  }
+
+  private handOver(from: string) {
+    if (this.hostPid !== from || this.participants.get(from)?.connected) return;
+    const next = [...this.participants.values()].find((p) => p.connected && p.role === 'guest');
+    if (!next) return;
+    this.participants.get(from)!.role = 'guest';
+    next.role = 'host';
+    this.hostPid = next.pid;
+    this.changed();
   }
 
   get connectedCount() {

@@ -545,6 +545,30 @@ test('a guest file upload is refused before its body is read', async () => {
   assert.equal(status, 403);
 });
 
+test('a party host who never comes back hands the room to a guest', async () => {
+  const { room, hostToken } = createRoom({ name: 'Lost phone', kind: 'party' }, clock);
+  const host = connect();
+  const h = await host.emit('join', { code: room.code, name: 'Host', avatar, token: hostToken });
+  const g = connect();
+  const gj = await g.emit('join', { code: room.code, name: 'Guest', avatar });
+  // Back within the grace period: still the host.
+  host.s.disconnect();
+  await settle();
+  await advance(30_000);
+  const back = connect();
+  assert.equal((await back.emit('join', { code: room.code, name: 'Host', avatar, token: hostToken })).pid, h.pid);
+  await advance(70_000);
+  assert.equal(room.hostPid, h.pid);
+  // Gone for good: the guest takes over and can run the night.
+  back.s.disconnect();
+  await settle();
+  await advance(91_000);
+  assert.equal(room.hostPid, gj.pid);
+  assert.equal(g.state.view!.hostPid, gj.pid);
+  assert.equal((await g.emit('settings', { autoAdvance: true })).ok, true);
+  closeRoom(room.code);
+});
+
 test('guest files: all rooms together stay under one memory ceiling', async () => {
   const { FILES_CAP } = await import('../src/routes/rooms.ts');
   const { room } = createRoom({ name: 'Full night', kind: 'party' }, clock);
