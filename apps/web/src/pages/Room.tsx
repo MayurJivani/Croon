@@ -558,6 +558,12 @@ export default function Room() {
   const myTargets = useMemo(() => (lyrics?.pitched ? targets(lyrics, myPartNo) : []), [lyrics, myPartNo]);
   const verdict = useLineRating(lyrics, singer.frames, getPos, singer.on && singer.singing && view?.phase === 'playing', myTargets);
   useEffect(() => setPanel(null), [c?.entryId]);
+  // The server hands a party room on when the host's phone is gone; tell the new host.
+  const lastHost = useRef(view?.hostPid);
+  useEffect(() => {
+    if (lastHost.current && view?.hostPid === pid && lastHost.current !== pid) setToast({ t: 'The host left, so you run the room now.', tone: 'info' });
+    lastHost.current = view?.hostPid;
+  }, [view?.hostPid, pid]);
 
   if (!me) return <JoinGate code={code} prefill={prefill} auto={auto.current} onJoin={setMe} />;
   if (status === 'kicked') return <div className="join-gate"><h1>You were removed</h1><p className="empty">The host removed you from room {code}.</p><Link to="/" className="key key-md"><span>Back to the lounge</span></Link></div>;
@@ -579,8 +585,9 @@ export default function Room() {
   const share = async () => {
     if (navigator.share) await navigator.share({ title: `Join ${view.name} on Croon`, url: joinUrl }).catch(() => {});
     else {
-      await navigator.clipboard.writeText(joinUrl);
-      setToast({ t: 'Invite link copied.', tone: 'info' });
+      // No clipboard on plain http (a LAN address): show the link instead of failing silently.
+      const ok = await navigator.clipboard?.writeText(joinUrl).then(() => true, () => false);
+      setToast({ t: ok ? 'Invite link copied.' : `Invite link: ${joinUrl}`, tone: 'info' });
     }
   };
 
