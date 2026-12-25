@@ -408,7 +408,8 @@ select:focus, input:focus, textarea:focus { outline: 3px solid var(--marigold); 
 .offset { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
 .offset .key { text-transform: none; letter-spacing: 0.02em; }
 .tabs { display: flex; gap: 4px; background: var(--shell-2); padding: 4px; border-radius: 10px; }
-.tabs { overflow-x: auto; }
+/* Wrap rather than scroll, so a phone never shows half a tab label. */
+.tabs { flex-wrap: wrap; }
 .tabs button { flex: 1 0 auto; white-space: nowrap; padding: 0 10px; height: 40px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: 800 13px/1 var(--display); letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; }
 .tabs button[aria-selected='true'] { background: var(--card); color: var(--card-ink); }
 .queue { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }

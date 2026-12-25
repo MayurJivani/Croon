@@ -30,10 +30,12 @@ function HeroTape() {
   const [pos, setPos] = useState(0);
   const [code, setCode] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
   const nav = useNavigate();
 
   useEffect(() => {
-    api<{ song: SongMeta }>(`/songs/${encodeURIComponent(PREVIEW)}`).then((r) => setSong(r.song)).catch((e) => setErr(e.message));
+    // The preview is decoration: if it is gone, say so on the label instead of raising an error.
+    api<{ song: SongMeta }>(`/songs/${encodeURIComponent(PREVIEW)}`).then((r) => setSong(r.song)).catch(() => setMissing(true));
   }, []);
   const { engine, duration, error } = useEngine(song, { videoEl, enabled: !!song });
   const src = song?.sources[0];
@@ -89,7 +91,7 @@ function HeroTape() {
         <div className="label-head">
           <span className="side" aria-hidden>A</span>
           <div className="label-title">
-            {song ? `${song.title} · ${song.artist}` : 'Loading the tape…'}
+            {song ? `${song.title} · ${song.artist}` : missing ? 'No tape in the deck right now' : 'Loading the tape…'}
             {src?.kind === 'youtube' && <small>Karaoke video · {src.channel.trim()} · full song, {Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, '0')}</small>}
           </div>
         </div>
